@@ -1,8 +1,37 @@
 # KansoCast
 
-**Zero-bloat, 100% Pure Rust live streaming & recording studio for Windows (with native GPU UI powered by GPUI + wgpu).**
+**Zero-bloat, 100% Pure Rust live streaming & screen recording studio for Windows (native GPUI + wgpu UI).**
 
-Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** brings OBS-grade compositor control and Streamlabs-style creator workflows together in one fast, free, open-source binary — **no paywalls, no ads, no telemetry, and no bloated Electron runtime**.
+[![Latest Release](https://img.shields.io/github/v/release/hayoguyshehe/kanso-cast?include_prereleases&style=flat-square&color=22d3ee)](https://github.com/hayoguyshehe/kanso-cast/releases)
+[![Release CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml)
+[![Compatibility CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
+[![Stack: Pure Rust GPUI + wgpu](https://img.shields.io/badge/Stack-Pure%20Rust%20%E2%80%A2%20GPUI%20%2B%20wgpu-f97316?style=flat-square)](Cargo.toml)
+[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-3b82f6?style=flat-square)](https://github.com/hayoguyshehe/kanso-cast/releases)
+[![GitHub Discussions](https://img.shields.io/github/discussions/hayoguyshehe/kanso-cast?style=flat-square&color=a855f7)](https://github.com/hayoguyshehe/kanso-cast/discussions)
+[![Good First Issues](https://img.shields.io/github/issues/hayoguyshehe/kanso-cast/good%20first%20issue?style=flat-square&color=7057ff&label=good%20first%20issues)](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)
+
+Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** is a free, open-source alternative to **OBS Studio** and **Streamlabs Desktop** built entirely in **Rust** with zero telemetry, zero ads, and zero paywalls.
+
+---
+
+## What is KansoCast?
+
+**KansoCast** is a native Windows desktop **live streaming software and screen recorder** written in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders rather than Qt or an Electron browser wrapper. It combines OBS-grade multi-layer scene compositing, simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Every stream key is encrypted locally with **Windows DPAPI** (`CryptProtectData`), and all features remain 100% free under the **MIT License**.
+
+---
+
+## Quick Navigation
+
+- [Gallery (Native GPUI v2.3 UI)](#gallery-native-gpui-v23-ui)
+- [KansoCast vs OBS Studio vs Streamlabs Desktop](#kansocast-vs-obs-studio-vs-streamlabs-desktop)
+- [Key Capabilities & Zero-Lock Rust Performance](#key-capabilities--zero-lock-rust-performance)
+- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+- [Public Roadmap & How to Contribute](#public-roadmap--how-to-contribute)
+- [Download & Verify (Windows 64-bit Public Beta)](#download--verify-windows-64-bit-public-beta)
+- [Build From Source (100% Pure Rust)](#build-from-source-100-pure-rust)
+- [Komunitas Kreator Anti-Toxic (Indonesia & Global)](#komunitas-kreator-anti-toxic-indonesia--global)
+- [License & Voluntary Support](#license--voluntary-support)
 
 ---
 
@@ -18,26 +47,110 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 
 ---
 
-## Key Capabilities
+## KansoCast vs OBS Studio vs Streamlabs Desktop
+
+| Feature / Criteria | **KansoCast (Pure Rust)** | **OBS Studio** | **Streamlabs Desktop** |
+|---|---|---|---|
+| **UI & Compositor Stack** | **100% Pure Rust (`GPUI` + `wgpu`)** | C++ / Qt | Electron / Chromium + libobs |
+| **License & Pricing** | **100% Free & Open Source (`MIT`)** — zero paywalls | **100% Free & Open Source (`GPLv2`)** | Freemium (*Ultra* paid subscription for key features) |
+| **Dual 16:9 + 9:16 Output** | **Built-in** simultaneous Landscape + Portrait canvas | Requires third-party plugin (Aitum Vertical, etc.) | Built-in Dual Output (higher tiers / subscriptions) |
+| **Creator Tools (VTuber, Chat, Stream Deck, Overlays)** | **17 Zero-Bloat Opt-In Modules** (zero footprint until enabled) | Via external apps & community plugins | Heavily bundled (cloud-connected) |
+| **Telemetry & Account Login** | **Zero telemetry, zero ads, no account login** | Zero telemetry, no account required | Account sign-in & cloud services |
+| **Stream Key Storage Security** | **Encrypted at rest via Windows DPAPI** (`CryptProtectData`) | Plaintext JSON in local profile files | Cloud-synced / account-backed |
+| **Plugin Extensibility** | Hot-reloading **Rhai** scripts + fuel-metered **WASM** (`.kansoplugin`) | Native C/C++ DLLs, Lua, Python | Limited app store ecosystem |
+| **Platform Availability** | **Windows 10/11 Public Beta** (Linux/macOS on [roadmap](https://github.com/hayoguyshehe/kanso-cast/issues)) | Mature Windows, macOS, Linux | Windows & macOS |
+
+---
+
+## Key Capabilities & Zero-Lock Rust Performance
 
 - **GPU Compositor & Hardware Encoders (`wgpu` + `ffmpeg`):**
   - Multi-layer GPU scene composition with Chroma Key, Privacy Blur, Webcam Enhancement, LUTs, rounded corners, crop, flip/rotate, and Studio Mode transitions (`Cut`, `Fade`, `Slide`, `MoveMorph`).
-  - Simultaneous **16:9 Landscape + 9:16 Portrait** rendering/output, Lossless MKV -> MP4 remux, RAM Replay Buffer, NVIDIA NVENC / AMD AMF / Intel QSV auto-detection, and `x264` CPU fallback.
-- **Zero-Lock Real-Time Pipeline (Pure Rust Optimizations):**
-  - `mimalloc` global allocator, wait-free `arc-swap` capture/preview handoff, SIMD (`AVX2`/`SSE4.1`) preview downscale (`fast_image_resize`) and BT.709 NV12 conversion (`yuv`), lock-free SPSC `ringbuf` audio queues, and sub-millisecond `spin_sleep` frame/audio clock pacing.
+  - Simultaneous **16:9 Landscape + 9:16 Portrait** rendering/output, Lossless MKV -> MP4 remux, RAM Replay Buffer, **NVIDIA NVENC** / **AMD AMF** / **Intel QSV** auto-detection, plus **`x264` CPU fallback** (also tested cleanly on headless Windows CI).
+- **Zero-Lock Real-Time Pipeline (Open-Source Rust Crates):**
+  - Global **`mimalloc`** allocator (`purpleprotocol/mimalloc_rust`) to cut multi-threaded allocation contention across capture, GPU compositor, encoder, and UI threads.
+  - Wait-free **`arc-swap`** frame & preview slot handoff (`vorner/arc-swap`) with zero-clone end-of-tick buffer moves.
+  - Lock-free SPSC **`ringbuf`** audio capture & monitoring queues (`agerasev/ringbuf`) and sub-millisecond **`spin_sleep`** frame/mixer pacing (`alexheretic/spin-sleep`).
+  - **Measured Release Benchmarks (`1920×1080`, `--release`):**
+    - **`yuv`** SIMD BT.709 NV12 conversion (`awxkee/yuvutils-rs`): **1.303 ms/frame** vs **15.276 ms/frame** scalar (**11.72× faster**).
+    - **`fast_image_resize`** Bilinear SIMD preview downscaling (`Cykooz/fast_image_resize`): **2.263 ms/frame** anti-aliased `1080p -> 540p` scaling.
 - **Audio Engine + RNNoise AI Denoise:**
-  - Low-latency mixer with horizontal 25-segment faders (double-click any fader to reset to 100% Unity), per-channel DSP (RNNoise, Gate, Compressor, De-esser, Limiter), 6-track VOD separation, Per-App Audio Capture, and global hotkeys.
+  - Low-latency mixer with horizontal 25-segment LED VU meters & faders (double-click any fader to reset to 100% Unity), per-channel DSP (**RNNoise**, Gate, Compressor, De-esser, Limiter), 6-track VOD separation, Per-App WASAPI Process Loopback capture, and global hotkeys.
 - **4-Tier Responsive GPUI Layout + Multi-Monitor Popouts:**
   - Adapts automatically across **Ultrawide (21:9)**, **Standard (16:9 / 16:10)**, **Half-Screen 50% Windows Snap (`960×1040` / `760×580` min)**, and **Vertical Portrait (`1080×1920`)** with persistent splitter sizing (`layout_v2.json`).
   - Direct canvas layer drag/resize with magnetic alignment snap guides (`0% / 33.3% / 50% / 66.7% / 100%`), 2-click armed destructive safety guards, `Ctrl+K` Command Palette, native shortcuts modal (`?` / `F1`), and detached **Live Feed** + **Program Projector** popout windows.
 - **17 Zero-Bloat Opt-In Modules & Sandboxed Plugins:**
-  - Features install/run **only when you use them**: PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), Wireless/USB Phone Cast, Extended Touch Stream Deck (browser QR + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and Overlay Builder.
+  - Features install and run **only when you use them**: PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), Wireless/USB Phone Cast, Extended Touch Stream Deck (browser QR + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and Overlay Builder.
   - Extensible via hot-reloading **Rhai** scripts and fuel-metered **WebAssembly (`.kansoplugin`)** plugins — see [PLUGIN_SDK.md](PLUGIN_SDK.md).
 - **Security-First Design ([SECURITY.md](SECURITY.md) & [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)):**
-  - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`), automatically scrubbed when exporting `.kansobackup` or diagnostics archives.
+  - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`), automatically scrubbed when exporting `.kansobackup` or diagnostic ZIP archives.
   - Randomized per-session **LAN pairing tokens** embedded in QR URLs for Stream Deck, Cast Device, and Guest Collab (`401 Unauthorized` without valid token); Virtual Camera binds strictly to `127.0.0.1`.
   - Automated RTMP/RTMPS/SRT secret redaction in FFmpeg error logs and HTTPS-enforced release update checks.
   - **Code Signing Policy:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
+
+---
+
+## Frequently Asked Questions (FAQ)
+
+<details>
+<summary><strong>1. Is KansoCast really 100% free with no paywalls or subscriptions?</strong></summary>
+
+Yes. KansoCast is licensed under the permissive **MIT License** ([LICENSE](LICENSE)). Dual 16:9 + 9:16 output, multistreaming, RNNoise AI denoise, Replay Buffer, VTuber/PNGTuber modules, and plugin support are all built in for **$0**—no "Pro/Ultra" tier exists.
+
+</details>
+
+<details>
+<summary><strong>2. How is KansoCast different from OBS Studio and Streamlabs Desktop?</strong></summary>
+
+Unlike Streamlabs Desktop (which bundles Chromium/Electron and puts features like multistream behind paid tiers), KansoCast runs natively in **Pure Rust (`GPUI` + `wgpu`)** with zero telemetry and zero account login. Unlike vanilla OBS Studio (where vertical output, chat overlay, or VTuber/Stream Deck tools require stacking separate third-party plugins and external programs), KansoCast includes **17 optional modules** that stay completely unloaded (`0 bytes` used) unless you turn them on.
+
+</details>
+
+<details>
+<summary><strong>3. Does KansoCast work on AMD Radeon, Intel Arc/QuickSync, or low-spec laptops without NVIDIA?</strong></summary>
+
+Yes. KansoCast automatically probes **NVIDIA NVENC**, **AMD AMF**, **Intel QSV**, and **CPU `x264`** fallback (`probe_encoders`) plus WARP software fallback when no dedicated GPU is present. Help us expand verified presets by submitting a 2-minute [Hardware Test Report](https://github.com/hayoguyshehe/kanso-cast/issues/new?template=hardware_test_report.yml).
+
+</details>
+
+<details>
+<summary><strong>4. Why does Windows SmartScreen warn on the first beta download, and is it safe?</strong></summary>
+
+Early `v2.3.0-beta.1` binaries are unsigned while our open-source code signing application with **SignPath Foundation** is under review ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). All beta releases are open source, include verifiable `SHA256SUMS.txt` hashes, collect **zero telemetry**, encrypt stream keys locally via Windows DPAPI, and can also be compiled directly from source in one command.
+
+</details>
+
+<details>
+<summary><strong>5. Will the 17 creator modules (VRM 3D, Live Chat, Subtitles, Stream Deck) slow down my PC if I only want basic recording?</strong></summary>
+
+No. KansoCast follows a strict **Zero-Bloat Opt-In** architecture (`ModuleManager`): unused modules do not download runtimes, allocate GPU/RAM buffers, or spawn background servers until you explicitly click **Install / Enable** inside the Modular Add-ons panel.
+
+</details>
+
+<details>
+<summary><strong>6. Can users build and share their own plugins and UI themes?</strong></summary>
+
+Yes. Creators and developers can author hot-reloading **Rhai** scripts, sandboxed fuel-metered **WebAssembly (`.kansoplugin`)** overlays, and WCAG-checked **`.kansotheme`** skins. Check [PLUGIN_SDK.md](PLUGIN_SDK.md) and our starter [`good first issue`](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue) tickets.
+
+</details>
+
+<details>
+<summary><strong>7. How can I join the Public Beta or help KansoCast grow?</strong></summary>
+
+Download the latest release, test it on your PC/GPU, and open a [Hardware Test Report](https://github.com/hayoguyshehe/kanso-cast/issues/new?template=hardware_test_report.yml) or introduce your setup in [GitHub Discussions](https://github.com/hayoguyshehe/kanso-cast/discussions). Contributors can also pick any open [`good first issue`](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue) or [track our Public Roadmap](https://github.com/hayoguyshehe/kanso-cast/labels/roadmap).
+
+</details>
+
+---
+
+## Public Roadmap & How to Contribute
+
+We track active development publicly via GitHub Issues & Milestones so both creators and Rust developers can see exactly what is shipping next:
+
+- **[Active Roadmap Issues](https://github.com/hayoguyshehe/kanso-cast/labels/roadmap)** — v2.3.x Public Beta stabilization, SignPath Foundation signing, and v2.4 Linux/macOS capture crates.
+- **[Good First Issues](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)** — Add `.kansotheme` UI skins, Rhai/WASM `.kansoplugin` starter plugins, or CI/docs improvements.
+- **[Hardware Testing Needed (`AMD AMF` / `Intel QSV` / `iGPU`)](https://github.com/hayoguyshehe/kanso-cast/labels/hardware-testing)** — Run `kansocast.exe` on non-NVIDIA GPUs or low-spec laptops and share your results.
+- **[Milestones](https://github.com/hayoguyshehe/kanso-cast/milestones)** — Clear release goals for `v2.3.x` and `v2.4`.
 
 ---
 
@@ -71,8 +184,8 @@ cargo run --release -p kansocast
 
 ## Komunitas Kreator Anti-Toxic (Indonesia & Global)
 
-KansoCast dibuat agar sesama streamer bisa saling bantu meningkatkan kualitas siaran secara **100% gratis tanpa paywall**:
-- Punya PC kentang / GPU AMD / Intel QSV / NVIDIA atau butuh preset OBS-style & plugin lokal? Bergabunglah di [**GitHub Discussions**](https://github.com/hayoguyshehe/kanso-cast/discussions) untuk saling berbagi preset, uji coba beta, dan tips audio/bitrate tanpa drama atau saling merendahkan spec PC.
+Mencari **aplikasi live streaming & screen recorder ringan gratis alternatif OBS / Streamlabs** yang tidak memaksa *upgrade berbayar* dan ramah untuk PC kentang? KansoCast dibuat agar sesama streamer bisa saling bantu meningkatkan kualitas siaran secara **100% gratis tanpa paywall**:
+- Punya laptop/PC spek menengah, GPU AMD, Intel QSV, atau NVIDIA dan ingin ikut uji coba beta? Kirim laporan singkat lewat [Hardware Test Report](https://github.com/hayoguyshehe/kanso-cast/issues/new?template=hardware_test_report.yml) atau bergabung di [**GitHub Discussions**](https://github.com/hayoguyshehe/kanso-cast/discussions) untuk saling berbagi preset, setting bitrate, dan tips audio tanpa drama.
 - Silakan baca [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) dan [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
@@ -80,4 +193,4 @@ KansoCast dibuat agar sesama streamer bisa saling bantu meningkatkan kualitas si
 ## License & Voluntary Support
 
 - **License:** [MIT License](LICENSE) — free forever for personal, creator, and community use. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Rust crates & FFmpeg runtime notices.
-- **Support Development (100% Optional):** KansoCast never locks features behind subscriptions or paywalls. If this tool helps your stream, voluntary community support via **GitHub Sponsors** (see `.github/FUNDING.yml`) helps fund hardware/cross-OS testing.
+- **Support Development (100% Optional):** KansoCast never locks features behind subscriptions or paywalls. If this tool helps your stream, starring the repository or voluntary community support via **GitHub Sponsors** (see `.github/FUNDING.yml`) helps fund hardware and cross-OS testing.

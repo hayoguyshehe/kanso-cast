@@ -1,0 +1,51 @@
+name: Hardware Beta Test Report (AMD / Intel / NVIDIA / iGPU)
+description: Bagikan hasil uji coba KansoCast di GPU & monitor Anda (membantu stabilitas Public Beta!)
+title: "[Hardware Test]: "
+labels: ["hardware-testing"]
+body:
+  - type: markdown
+    attributes:
+      value: Terima kasih ikut menguji KansoCast! Semua spek PC & laptop sangat membantu. Mohon **jangan menempelkan Stream Key atau API Key**.
+  - type: input
+    id: version
+    attributes:
+      label: KansoCast Version / Build
+      placeholder: e.g. v2.3.0-beta.1 portable zip / main build
+    validations:
+      required: true
+  - type: dropdown
+    id: gpu_encoder
+    attributes:
+      label: GPU & Encoder Tested
+      options:
+        - AMD Radeon (AMF - h264_amf)
+        - Intel Arc / UHD / Iris Xe (QSV - h264_qsv)
+        - NVIDIA GeForce (NVENC - h264_nvenc)
+        - Integrated GPU / CPU Fallback (libx264)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: hardware_specs
+    attributes:
+      label: Exact GPU, CPU, RAM & Monitor Layout
+      placeholder: e.g. Ryzen 5 5600G + RX 6600, 16GB RAM, Windows 11, 1080p 144Hz
+    validations:
+      required: true
+  - type: checkboxes
+    id: scenarios
+    attributes:
+      label: What scenarios did you test?
+      options:
+        - label: Display / Window Capture + Recording (MKV/MP4)
+        - label: Dual Canvas Output (16:9 Landscape + 9:16 Portrait)
+        - label: Audio Mixer + RNNoise AI Denoise + Per-App Loopback
+        - label: Live Streaming (YouTube / Twitch / TikTok / Custom RTMP/SRT)
+        - label: Opt-in Modules (PNGTuber / VRM / Live2D / Cast / Stream Deck)
+  - type: textarea
+    id: observations
+    attributes:
+      label: Results (FPS stability, CPU/GPU usage, audio sync, UI layout)
+      placeholder: Describe how smoothly it ran, any frame drops, SmartScreen steps, or UI issues you noticed.
+    validations:
+      required: true

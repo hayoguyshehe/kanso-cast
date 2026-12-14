@@ -6,3 +6,6 @@ contact_links:
   - name: Security Policy
     url: https://github.com/hayoguyshehe/kanso-cast/blob/main/SECURITY.md
     about: How secrets, plugins, and LAN companion ports are protected.
+  - name: Public Roadmap & Good First Issues
+    url: https://github.com/hayoguyshehe/kanso-cast/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22
+    about: Pick beginner-friendly tasks (.kansotheme skins, Rhai/WASM plugins, docs, CI).
