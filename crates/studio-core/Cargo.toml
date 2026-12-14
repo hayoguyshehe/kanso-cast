@@ -1,0 +1,32 @@
+[package]
+name = "studio-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-types = { path = "../core-types" }
+capture-win = { path = "../capture-win" }
+audio-engine = { path = "../audio-engine" }
+compositor-gpu = { path = "../compositor-gpu" }
+encoder-output = { path = "../encoder-output" }
+plugin-runtime = { path = "../plugin-runtime" }
+kanso-modules = { path = "../kanso-modules" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+chrono.workspace = true
+uuid.workspace = true
+parking_lot.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+tracing.workspace = true
+dirs = "6"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }

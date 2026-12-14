@@ -1,0 +1,16 @@
+id = "kanso.id-donations"
+name = "ID Donations"
+version = "1.0.0"
+author = "KansoCast Official"
+description = "Alerts & audio chimes for Saweria, Trakteer & Sociabuzz creators."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["dock_panel"]
+permissions = [
+    "net:https://backend.saweria.co/*",
+    "net:https://api.trakteer.id/*",
+    "net:https://sociabuzz.com/*",
+    "net:http://127.0.0.1:*"
+]

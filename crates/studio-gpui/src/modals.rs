@@ -1,0 +1,1407 @@
+use std::path::PathBuf;
+
+use core_types::{
+    LayerFilter, LayerTransform, LayerVisibility, OutputContainer, RateControlMode, SceneLayer,
+    SourceKind,
+};
+use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
+use studio_core::updater::UpdateStatus;
+
+use crate::app::KansoCastApp;
+use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, studio_card};
+use crate::icons;
+use crate::input::render_text_input;
+use crate::live_dock::{LayoutPreset, WorkspaceMode};
+use crate::popouts::{open_live_feed_popout, open_projector_popout};
+use crate::theme::{ThemeTokens, hsla_rgb};
+
+pub fn render_menu_popover(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let profiles = app.controller.list_named_profiles();
+    let upd = app.controller.update_status();
+    let upd_label = match upd {
+        UpdateStatus::Idle => "Cek Update".to_string(),
+        UpdateStatus::Checking => "Mengecek update...".to_string(),
+        UpdateStatus::UpToDate(v) => format!("Terbaru (v{v})"),
+        UpdateStatus::UpdateAvailable { version, .. } => format!("Update v{version} tersedia!"),
+        UpdateStatus::Error(_) => "Cek Update (Offline)".to_string(),
+    };
+
+    let mut prof_list = div().w_full().flex().flex_col().gap_1();
+    for (idx, name) in profiles.into_iter().take(6).enumerate() {
+        let n_load = name.clone();
+        let n_del = name.clone();
+        prof_list = prof_list.child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    pill_button(
+                        SharedString::from(format!("prof-load-{idx}")),
+                        t,
+                        name.clone(),
+                        false,
+                        t.accent,
+                    )
+                    .flex_1()
+                    .justify_start()
+                    .truncate()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match this.controller.load_named_profile(&n_load) {
+                            Ok(()) => {
+                                this.menu_open = false;
+                                this.status_toast = Some((true, format!("Profil '{n_load}' dimuat")));
+                            }
+                            Err(err) => this.status_toast = Some((false, err.to_string())),
+                        }
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_icon_button(
+                        SharedString::from(format!("prof-del-{idx}")),
+                        t,
+                        icons::TRASH,
+                        "",
+                        false,
+                        t.danger,
+                    )
+                    .px_1p5()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this.controller.delete_named_profile(&n_del);
+                        cx.notify();
+                    })),
+                ),
+        );
+    }
+
+    div()
+        .id("menu-popover-backdrop")
+        .absolute()
+        .inset_0()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.menu_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("menu-popover-card")
+                .absolute()
+                .top(px(54.0))
+                .right(px(12.0))
+                .w(px(330.0))
+                .max_h(px(520.0))
+                .overflow_y_scroll()
+                .p_3()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(12.0))
+                        .text_color(t.accent)
+                        .child("Profil & Koleksi Adegan (OBS Profiles)"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(div().flex_1().child(render_text_input(
+                            "menu-prof-name",
+                            "menu.profile_name",
+                            "Nama profil baru...",
+                            "Stream-Utama",
+                            false,
+                            app,
+                            t,
+                            cx,
+                        )))
+                        .child(
+                            pill_icon_button("menu-prof-save", t, icons::FLOPPY_DISK, "Simpan", true, t.ok)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let name = this.inputs.value("menu.profile_name", "Stream-Utama");
+                                    match this.controller.save_named_profile(&name) {
+                                        Ok(_) => {
+                                            this.status_toast =
+                                                Some((true, format!("Profil '{name}' tersimpan")));
+                                        }
+                                        Err(err) => {
+                                            this.status_toast = Some((false, err.to_string()));
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(prof_list)
+                .child(div().h(px(1.0)).w_full().bg(t.border))
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(11.5))
+                        .text_color(t.accent)
+                        .child("Tata Letak & Mode Studio"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button(
+                                "menu-pres-creator",
+                                t,
+                                "Creator",
+                                app.layout_preset == LayoutPreset::CreatorStudio,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.apply_layout_preset(LayoutPreset::CreatorStudio);
+                                this.menu_open = false;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "menu-pres-laptop",
+                                t,
+                                "Laptop",
+                                app.layout_preset == LayoutPreset::LaptopSingle,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.apply_layout_preset(LayoutPreset::LaptopSingle);
+                                this.menu_open = false;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "menu-pres-vert",
+                                t,
+                                "Vertikal",
+                                app.layout_preset == LayoutPreset::VerticalTikTok,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.apply_layout_preset(LayoutPreset::VerticalTikTok);
+                                this.menu_open = false;
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button("menu-mode-pemula", t, "Mode Pemula", app.simple_mode, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.simple_mode = true;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("menu-mode-pro", t, "Mode Pro", !app.simple_mode, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.simple_mode = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    pill_icon_button(
+                        "menu-autoonair",
+                        t,
+                        icons::CHAT,
+                        if app.auto_on_air_mode {
+                            "Auto On-Air Live Chat saat Live: AKTIF"
+                        } else {
+                            "Auto On-Air Live Chat saat Live: OFF"
+                        },
+                        app.auto_on_air_mode,
+                        t.ok,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.auto_on_air_mode = !this.auto_on_air_mode;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_icon_button(
+                        "menu-autofocus",
+                        t,
+                        icons::CORNERS_OUT,
+                        if app.auto_focus_on_air {
+                            "Auto-Focus Sembunyikan Dock saat Live: AKTIF"
+                        } else {
+                            "Auto-Focus Sembunyikan Dock saat Live: OFF"
+                        },
+                        app.auto_focus_on_air,
+                        t.accent,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.auto_focus_on_air = !this.auto_focus_on_air;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_icon_button(
+                        "menu-ultrawide-dual",
+                        t,
+                        icons::SPLIT_HORIZONTAL,
+                        if app.persisted_layout.ultrawide_dual_dock {
+                            "Ultrawide Dual Dock (Setup + Live): AKTIF"
+                        } else {
+                            "Ultrawide Dual Dock (Setup + Live): OFF"
+                        },
+                        app.persisted_layout.ultrawide_dual_dock,
+                        t.accent2,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.persisted_layout.ultrawide_dual_dock =
+                            !this.persisted_layout.ultrawide_dual_dock;
+                        this.save_layout_if_enabled();
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1p5()
+                        .child(
+                            pill_icon_button(
+                                "menu-popout-feed",
+                                t,
+                                icons::ARROW_SQUARE_OUT,
+                                "Lepas Live Feed (Mon 2)",
+                                false,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.menu_open = false;
+                                open_live_feed_popout(this.controller.clone(), cx);
+                                this.status_toast = Some((
+                                    true,
+                                    "Jendela Live Feed Monitor 2 dibuka".to_string(),
+                                ));
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_icon_button(
+                                "menu-popout-proj",
+                                t,
+                                icons::BROADCAST,
+                                "Program Projector",
+                                false,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.menu_open = false;
+                                open_projector_popout(this.controller.clone(), cx);
+                                this.status_toast = Some((
+                                    true,
+                                    "Jendela Program Projector dibuka".to_string(),
+                                ));
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(div().h(px(1.0)).w_full().bg(t.border))
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(12.0))
+                        .text_color(t.accent2)
+                        .child("Alat & Pemeliharaan Studio"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1p5()
+                        .child(
+                            pill_icon_button("menu-opt", t, icons::WRENCH, "Auto-Optimizer", false, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.menu_open = false;
+                                    this.optimizer_open = true;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_icon_button("menu-wiz", t, icons::LIST, "Wizard Awal", false, t.accent2)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.menu_open = false;
+                                    this.onboarding_open = true;
+                                    this.onboarding_step = 0;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1p5()
+                        .child(
+                            pill_icon_button("menu-remux", t, icons::VIDEO, "Remux MKV->MP4", false, t.warn)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.controller.remux_recording_to_mp4(None) {
+                                        Ok(p) => {
+                                            this.status_toast =
+                                                Some((true, format!("Remux selesai: {}", p.display())));
+                                        }
+                                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                                    }
+                                    this.menu_open = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_icon_button("menu-diag", t, icons::FIRST_AID, "Diagnostik ZIP", false, t.ok)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.controller.export_diagnostics() {
+                                        Ok(p) => {
+                                            this.status_toast =
+                                                Some((true, format!("Diagnostik: {}", p.display())));
+                                        }
+                                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                                    }
+                                    this.menu_open = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1p5()
+                        .child(
+                            pill_icon_button("menu-exp-bak", t, icons::FLOPPY_DISK, "Backup .kansobackup", false, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.controller.export_backup(None) {
+                                        Ok(p) => {
+                                            this.status_toast =
+                                                Some((true, format!("Backup: {}", p.display())));
+                                        }
+                                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                                    }
+                                    this.menu_open = false;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_icon_button("menu-crash-dir", t, icons::FOLDER_OPEN, "Crash Logs", false, t.muted)
+                                .on_click(cx.listener(|this, _, _, _| {
+                                    this.controller.open_crashes_folder();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(div().flex_1().child(render_text_input(
+                            "menu-imp-path",
+                            "menu.import_backup",
+                            "Path file .kansobackup untuk restore...",
+                            "",
+                            false,
+                            app,
+                            t,
+                            cx,
+                        )))
+                        .child(
+                            pill_button("menu-imp-btn", t, "Restore", false, t.warn).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let p = PathBuf::from(this.inputs.value("menu.import_backup", ""));
+                                    match this.controller.import_backup(&p) {
+                                        Ok(n) => {
+                                            this.status_toast =
+                                                Some((true, format!("Backup dipulihkan ({n} berkas)")));
+                                        }
+                                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                                    }
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1p5()
+                        .child(
+                            pill_icon_button(
+                                "menu-shortcuts-btn",
+                                t,
+                                icons::KEYBOARD,
+                                "Shortcut (? / F1)",
+                                false,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.menu_open = false;
+                                this.shortcuts_open = true;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_icon_button(
+                                "menu-upd-btn",
+                                t,
+                                icons::ARROWS_CLOCKWISE,
+                                upd_label,
+                                false,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.controller.check_updates_async();
+                                cx.notify();
+                            })),
+                        ),
+                ),
+        )
+}
+
+pub fn render_optimizer_modal(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let caps = app.controller.capabilities();
+    let rec = &caps.recommended_config;
+    let gpu_lbl = caps
+        .gpu
+        .as_ref()
+        .map(|g| format!("{} ({})", g.name, g.backend))
+        .unwrap_or_else(|| "Software Fallback".to_string());
+    let scrim = ThemeTokens::tint(hsla_rgb([0, 0, 0]), if t.dark { 0.62 } else { 0.36 });
+
+    div()
+        .id("optimizer-scrim")
+        .absolute()
+        .inset_0()
+        .bg(scrim)
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.optimizer_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("optimizer-card")
+                .w(px(500.0))
+                .p_4()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_3()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(14.5))
+                                .text_color(t.accent)
+                                .child("Auto-Optimizer Hardware PC"),
+                        )
+                        .child(
+                            div()
+                                .id("opt-close-x")
+                                .cursor_pointer()
+                                .p_1()
+                                .child(crate::icons::ph_icon(icons::X, 14.0, t.text))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.optimizer_open = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    studio_card(t, Some(t.accent2))
+                        .child(div().text_size(px(11.5)).text_color(t.text).child(format!("GPU: {gpu_lbl}")))
+                        .child(div().text_size(px(11.0)).text_color(t.muted).child(format!(
+                            "Rekomendasi: {}×{} @ {} FPS • {} • {} kbps",
+                            rec.width,
+                            rec.height,
+                            rec.fps,
+                            rec.encoder.display_name(),
+                            rec.video_bitrate_kbps
+                        ))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            pill_icon_button("opt-recheck", t, icons::ARROWS_CLOCKWISE, "Analisa Ulang", false, t.accent2)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.controller.run_auto_optimizer();
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            cta_button("opt-apply", t, icons::CHECK, "Terapkan Pengaturan Terbaik", t.ok)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match this.controller.apply_recommended_config() {
+                                        Ok(()) => {
+                                            this.optimizer_open = false;
+                                            this.status_toast =
+                                                Some((true, "Konfigurasi rekomendasi diterapkan".to_string()));
+                                        }
+                                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        )
+}
+
+pub fn render_permission_modal(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Option<Stateful<Div>> {
+    let pending = app.controller.pending_permissions();
+    let req = pending.first()?.clone();
+    let pid1 = req.plugin_id.clone();
+    let perm1 = req.permission.clone();
+    let pid2 = req.plugin_id.clone();
+    let perm2 = req.permission.clone();
+    let scrim = ThemeTokens::tint(hsla_rgb([0, 0, 0]), if t.dark { 0.68 } else { 0.42 });
+
+    Some(
+        div()
+            .id("perm-scrim")
+            .absolute()
+            .inset_0()
+            .bg(scrim)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .id("perm-card")
+                    .w(px(440.0))
+                    .p_4()
+                    .bg(t.bg_panel)
+                    .border(t.border_w)
+                    .border_color(t.warn)
+                    .rounded(px(t.radius_card))
+                    .shadow(t.modal_shadow())
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(crate::icons::ph_icon(icons::SHIELD_WARNING, 16.0, t.warn))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(14.0))
+                                    .text_color(t.warn)
+                                    .child("Izin Keamanan Plugin"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(t.text)
+                            .child(format!(
+                                "Plugin '{}' meminta izin '{}'. Izinkan akses ini?",
+                                req.plugin_name, req.permission
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                pill_button("perm-deny", t, "Tolak", false, t.danger).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.controller.respond_permission(&pid1, &perm1, false);
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                cta_button("perm-allow", t, icons::CHECK, "Izinkan", t.ok).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.controller.respond_permission(&pid2, &perm2, true);
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
+                    ),
+            ),
+    )
+}
+
+pub fn render_source_add_popover(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let webcams = app.controller.webcams();
+    let cam_idx = webcams.first().map(|w| w.index).unwrap_or(0);
+    let cam_name = webcams
+        .first()
+        .map(|w| w.name.clone())
+        .unwrap_or_else(|| "Webcam Utama".to_string());
+
+    let catalog = [
+        ("Layar / Monitor", SourceKind::DisplayCapture, LayerTransform::full_canvas()),
+        ("Jendela / Game", SourceKind::WindowCapture, LayerTransform::full_canvas()),
+        (
+            "Webcam / Kamera",
+            SourceKind::Webcam {
+                device_index: cam_idx,
+                device_name: cam_name,
+            },
+            LayerTransform::pip_bottom_right(),
+        ),
+        (
+            "Teks / Lower Third",
+            SourceKind::Text {
+                content: "KANSOCAST v2".to_string(),
+                font_size: 30.0,
+                color: [248, 250, 252, 255],
+                bg_color: Some([20, 20, 20, 220]),
+            },
+            LayerTransform::lower_third(),
+        ),
+        (
+            "Gambar (PNG / JPG)",
+            SourceKind::Image {
+                path: String::new(),
+            },
+            LayerTransform::pip_bottom_right(),
+        ),
+        (
+            "Video / Media (MP4 / MKV)",
+            SourceKind::MediaVideo {
+                path: String::new(),
+                looping: true,
+                playing: true,
+            },
+            LayerTransform::full_canvas(),
+        ),
+        (
+            "Gradasi Warna Latar",
+            SourceKind::ColorBackdrop {
+                color_a: [24, 24, 48, 255],
+                color_b: [236, 72, 153, 255],
+            },
+            LayerTransform::full_canvas(),
+        ),
+        ("Alert Box Stream", SourceKind::AlertOverlay, LayerTransform::lower_third()),
+        ("Live Chat Overlay", SourceKind::ChatOverlay, LayerTransform::pip_bottom_right()),
+    ];
+
+    let mut list = div().w_full().flex().flex_col().gap_1();
+    for (idx, (lbl, kind, tr)) in catalog.into_iter().enumerate() {
+        let lbl_owned = lbl.to_string();
+        list = list.child(
+            pill_icon_button(
+                SharedString::from(format!("add-src-item-{idx}")),
+                t,
+                icons::PLUS,
+                lbl,
+                false,
+                t.accent2,
+            )
+            .w_full()
+            .justify_start()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let sid = this.edited_scene_id();
+                let lid = KansoCastApp::unique_layer_id("src");
+                this.controller.add_layer(
+                    &sid,
+                    SceneLayer {
+                        id: lid.clone(),
+                        name: lbl_owned.clone(),
+                        source_kind: kind.clone(),
+                        enabled: true,
+                        visibility: LayerVisibility::Both,
+                        landscape: tr.clone(),
+                        portrait: tr.clone(),
+                        filter: LayerFilter::default(),
+                    },
+                );
+                this.selected_layer_id = Some(lid);
+                this.source_menu_open = false;
+                this.workspace_mode = WorkspaceMode::Setup;
+                this.active_dock_tab = SharedString::from("inspector");
+                this.hub_open = true;
+                this.focus_mode = false;
+                cx.notify();
+            })),
+        );
+    }
+
+    let feed_mods = [
+        ("PNGTuber Avatar Feed", "mod.pngtuber", "avatar"),
+        ("VRM 3D VTuber Feed", "mod.vrm-vtuber", "avatar"),
+        ("Cast Device Wireless", "mod.cast-device", "wireless"),
+        ("Cast Device Network", "mod.cast-device", "network"),
+        ("Browser Source Feed", "mod.browser-source", "web"),
+        ("Guest Collab Slot 1", "mod.guest-collab", "guest-1"),
+    ];
+    for (idx, (lbl, mid, fid)) in feed_mods.into_iter().enumerate() {
+        if app.controller.is_module_installed(mid) {
+            list = list.child(
+                pill_icon_button(
+                    SharedString::from(format!("add-src-mod-{idx}")),
+                    t,
+                    icons::SPARKLE,
+                    lbl,
+                    true,
+                    t.ok,
+                )
+                .w_full()
+                .justify_start()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let sid = this.edited_scene_id();
+                    let lid = KansoCastApp::unique_layer_id(fid);
+                    this.controller.add_layer(
+                        &sid,
+                        SceneLayer {
+                            id: lid.clone(),
+                            name: lbl.to_string(),
+                            source_kind: SourceKind::ModuleFeed {
+                                module_id: mid.to_string(),
+                                feed_id: fid.to_string(),
+                            },
+                            enabled: true,
+                            visibility: LayerVisibility::Both,
+                            landscape: LayerTransform::pip_bottom_right(),
+                            portrait: LayerTransform::portrait_top_webcam(),
+                            filter: LayerFilter::default(),
+                        },
+                    );
+                    this.selected_layer_id = Some(lid);
+                    this.source_menu_open = false;
+                    cx.notify();
+                })),
+            );
+        }
+    }
+
+    div()
+        .id("src-pop-backdrop")
+        .absolute()
+        .inset_0()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.source_menu_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("src-pop-card")
+                .absolute()
+                .bottom(px(app.bottom_deck_h + 36.0))
+                .left(px(176.0))
+                .w(px(268.0))
+                .p_2p5()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(12.0))
+                        .text_color(t.accent2)
+                        .child("Tambah Sumber ke Layar"),
+                )
+                .child(list),
+        )
+}
+
+pub fn render_app_audio_popover(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let procs = app.controller.audio_processes();
+    let mut list = div()
+        .id("app-aud-scroll")
+        .max_h(px(230.0))
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1();
+
+    for (i, p) in procs.into_iter().take(18).enumerate() {
+        let pid = p.pid;
+        let pname = p.name.clone();
+        list = list.child(
+            pill_button(
+                SharedString::from(format!("add-app-aud-{i}")),
+                t,
+                format!("{} (PID {})", p.name, p.pid),
+                false,
+                t.ok,
+            )
+            .w_full()
+            .justify_start()
+            .truncate()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                match this.controller.add_app_audio_channel(pid, pname.clone()) {
+                    Ok(_) => {
+                        this.status_toast = Some((true, format!("Audio '{pname}' ditambahkan")));
+                    }
+                    Err(err) => this.status_toast = Some((false, err.to_string())),
+                }
+                this.app_audio_menu_open = false;
+                cx.notify();
+            })),
+        );
+    }
+
+    div()
+        .id("aud-pop-backdrop")
+        .absolute()
+        .inset_0()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.app_audio_menu_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("aud-pop-card")
+                .absolute()
+                .bottom(px(app.bottom_deck_h + 36.0))
+                .left(px(400.0))
+                .w(px(280.0))
+                .p_2p5()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(badge_chip(t, "Per-App Loopback (WASAPI)", t.ok, true))
+                        .child(
+                            pill_icon_button("aud-proc-refresh", t, icons::ARROWS_CLOCKWISE, "", false, t.ok)
+                                .px_1p5()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.controller.refresh_audio_processes();
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(list),
+        )
+}
+
+pub fn render_output_popover(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let caps = app.controller.capabilities();
+    let cfg = app.controller.config();
+    let scfg = app.controller.stream_config();
+    let encoders = caps.available_encoders.clone();
+    let dock_offset = if app.hub_open && !app.is_focus_active() {
+        app.right_dock_w + 16.0
+    } else {
+        16.0
+    };
+
+    let mut dly_row = div().w_full().flex().flex_row().items_center().gap_1().child(
+        div()
+            .text_size(px(10.5))
+            .text_color(t.muted)
+            .child("Delay:"),
+    );
+    for d in [0u32, 15, 30, 60] {
+        dly_row = dly_row.child(
+            pill_button(
+                SharedString::from(format!("out-dly-{d}")),
+                t,
+                format!("{d}s"),
+                scfg.stream_delay_secs == d,
+                t.warn,
+            )
+            .flex_1()
+            .px_1p5()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let mut next = this.controller.stream_config();
+                next.stream_delay_secs = d;
+                let _ = this.controller.update_stream_config(next);
+                cx.notify();
+            })),
+        );
+    }
+
+    div()
+        .id("output-pop-backdrop")
+        .absolute()
+        .inset_0()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.output_popover_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("output-pop-card")
+                .absolute()
+                .bottom(px(app.bottom_deck_h + 36.0))
+                .right(px(dock_offset))
+                .w(px(320.0))
+                .p_3()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(12.0))
+                                .text_color(t.accent)
+                                .child("Pengaturan Output & Encoder"),
+                        )
+                        .child(badge_chip(t, format!("{} FPS", cfg.fps), t.accent2, false)),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button(
+                                "out-pop-enc",
+                                t,
+                                cfg.encoder.display_name(),
+                                true,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .truncate()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !encoders.is_empty() {
+                                    let mut next_cfg = this.controller.config();
+                                    let idx = encoders
+                                        .iter()
+                                        .position(|e| *e == next_cfg.encoder)
+                                        .map(|i| (i + 1) % encoders.len())
+                                        .unwrap_or(0);
+                                    next_cfg.encoder = encoders[idx];
+                                    let _ = this.controller.update_recording_config(next_cfg);
+                                }
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "out-pop-rc",
+                                t,
+                                cfg.rate_control.display_name(),
+                                true,
+                                t.accent2,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.config();
+                                next.rate_control = match next.rate_control {
+                                    RateControlMode::Vbr => RateControlMode::Cbr,
+                                    RateControlMode::Cbr => RateControlMode::Cqp,
+                                    RateControlMode::Cqp => RateControlMode::Vbr,
+                                };
+                                let _ = this.controller.update_recording_config(next);
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button("out-pop-fps30", t, "30 FPS", cfg.fps == 30, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let mut next = this.controller.config();
+                                    next.fps = 30;
+                                    let _ = this.controller.update_recording_config(next);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("out-pop-fps60", t, "60 FPS", cfg.fps == 60, t.accent)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let mut next = this.controller.config();
+                                    next.fps = 60;
+                                    let _ = this.controller.update_recording_config(next);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button(
+                                "out-pop-gop",
+                                t,
+                                format!("GOP {}s", cfg.keyframe_interval_secs),
+                                true,
+                                t.accent2,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.config();
+                                next.keyframe_interval_secs =
+                                    if next.keyframe_interval_secs == 2 { 1 } else { 2 };
+                                let _ = this.controller.update_recording_config(next);
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button(
+                                "out-pop-mkv",
+                                t,
+                                "MKV",
+                                cfg.container == OutputContainer::Mkv,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.config();
+                                next.container = OutputContainer::Mkv;
+                                let _ = this.controller.update_recording_config(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "out-pop-mp4",
+                                t,
+                                "MP4",
+                                cfg.container == OutputContainer::Mp4,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.config();
+                                next.container = OutputContainer::Mp4;
+                                let _ = this.controller.update_recording_config(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button("out-pop-automp4", t, "AutoMP4", cfg.auto_remux_mkv, t.ok)
+                                .flex_1()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let mut next = this.controller.config();
+                                    next.auto_remux_mkv = !next.auto_remux_mkv;
+                                    let _ = this.controller.update_recording_config(next);
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(dly_row)
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button(
+                                "out-pop-recon",
+                                t,
+                                "Auto-Reconnect",
+                                scfg.auto_reconnect,
+                                t.ok,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.auto_reconnect = !next.auto_reconnect;
+                                let _ = this.controller.update_stream_config(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "out-pop-dynbit",
+                                t,
+                                "Dyn Bitrate",
+                                scfg.dynamic_bitrate,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.dynamic_bitrate = !next.dynamic_bitrate;
+                                let _ = this.controller.update_stream_config(next);
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    pill_icon_button(
+                        "out-pop-stream-tab",
+                        t,
+                        icons::BROADCAST,
+                        "Atur Stream Key & Multistream ->",
+                        false,
+                        t.accent2,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.output_popover_open = false;
+                        this.workspace_mode = WorkspaceMode::Setup;
+                        this.active_dock_tab = SharedString::from("stream");
+                        this.hub_open = true;
+                        this.focus_mode = false;
+                        cx.notify();
+                    })),
+                ),
+        )
+}
+
+pub fn render_shortcuts_modal(
+    _app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let scrim = ThemeTokens::tint(hsla_rgb([0, 0, 0]), if t.dark { 0.62 } else { 0.36 });
+    let shortcuts: [(&str, &str); 10] = [
+        ("Ctrl + K", "Buka Command Palette (cari semua aksi & fitur)"),
+        ("? atau F1", "Buka / tutup panduan shortcut studio"),
+        ("Ctrl + Z", "Urungkan hapus scene / layer & pergeseran kanvas"),
+        ("F12", "Toggle Live Focus Mode (sembunyikan dock & panel)"),
+        ("F11", "Toggle Studio Mode (Preview <-> Program)"),
+        ("Esc", "Tutup popover, modal, atau keluar dari Focus Mode"),
+        ("Double-click Fader", "Reset volume channel ke Unity 100% (0 dB)"),
+        ("Klik 2x Hapus / Stop", "Pengaman 3.5 detik anti-salah klik saat siaran"),
+        ("Drag Isi Layer", "Pindah posisi layer langsung di kanvas Preview"),
+        ("Drag Sudut Layer", "Ubah ukuran + snap magnetik ke garis tengah & 1/3"),
+    ];
+
+    let mut grid = div().w_full().flex().flex_col().gap_1p5();
+    for (idx, (keys, desc)) in shortcuts.into_iter().enumerate() {
+        let row_bg = if idx % 2 == 0 {
+            t.bg_control
+        } else {
+            t.recessed_bg
+        };
+        grid = grid.child(
+            div()
+                .w_full()
+                .px_2p5()
+                .py_1p5()
+                .bg(row_bg)
+                .border(px(1.0))
+                .border_color(t.card_border)
+                .rounded(px(t.radius_btn))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .min_w(px(154.0))
+                        .px_2()
+                        .py_0p5()
+                        .bg(ThemeTokens::tint(t.accent, 0.16))
+                        .border(px(1.0))
+                        .border_color(t.accent)
+                        .rounded(px(t.radius_btn))
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.accent)
+                        .child(keys),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(11.5))
+                        .text_color(t.text)
+                        .child(desc),
+                ),
+        );
+    }
+
+    div()
+        .id("shortcuts-modal-scrim")
+        .absolute()
+        .inset_0()
+        .bg(scrim)
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.shortcuts_open = false;
+            cx.notify();
+        }))
+        .child(
+            studio_card(t, Some(t.accent))
+                .id("shortcuts-modal-card")
+                .w(px(560.0))
+                .max_w(px(700.0))
+                .p_4()
+                .shadow(t.modal_shadow())
+                .gap_3()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(icons::ph_icon(icons::KEYBOARD, 16.0, t.accent))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(14.0))
+                                        .text_color(t.text)
+                                        .child("Panduan Shortcut & Kontrol Studio"),
+                                ),
+                        )
+                        .child(
+                            badge_chip(t, "v2.3 UX", t.accent2, false),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(t.muted)
+                        .child("Arahkan kursor ke tombol ikon mana saja untuk melihat tooltip dan shortcut-nya."),
+                )
+                .child(grid)
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            pill_icon_button(
+                                "shortcuts-open-palette",
+                                t,
+                                icons::MAGNIFYING_GLASS,
+                                "Buka Command Palette (Ctrl+K)",
+                                false,
+                                t.accent2,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.shortcuts_open = false;
+                                this.cmd_palette_open = true;
+                                this.cmd_selected_idx = 0;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            cta_button("shortcuts-close-btn", t, icons::CHECK, "Tutup", t.accent)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.shortcuts_open = false;
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        )
+}

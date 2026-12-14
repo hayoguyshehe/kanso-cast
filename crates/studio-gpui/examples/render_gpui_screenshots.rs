@@ -1,0 +1,276 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use core_types::{
+    CanvasPreset, ChatPlatform, LayerFilter, LayerTransform, LayerVisibility, SceneLayer,
+    SourceKind, builtin_themes,
+};
+use gpui::{AppContext, HeadlessAppContext, SharedString, px, size};
+use kansocast::KansoCastApp;
+use kansocast::live_dock::{LayoutPreset, LiveFeedTab, MergedDeckTab, WorkspaceMode};
+use kansocast::popouts::LiveFeedPopoutView;
+use studio_core::controller::StudioController;
+
+fn find_theme(name: &str) -> core_types::KansoTheme {
+    builtin_themes()
+        .into_iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("Unknown builtin theme: {name}"))
+}
+
+fn render_main_viewport(
+    cx: &mut HeadlessAppContext,
+    controller: &Arc<StudioController>,
+    width: f32,
+    height: f32,
+    out_path: &PathBuf,
+    configure: impl FnOnce(&mut KansoCastApp),
+) -> anyhow::Result<()> {
+    let ctrl = controller.clone();
+    let window = cx.open_window(size(px(width), px(height)), move |_, cx| {
+        cx.new(|cx| KansoCastApp::new(ctrl.clone(), false, cx))
+    })?;
+    let view = window.entity(cx)?;
+
+    cx.update(|cx| {
+        view.update(cx, |app, cx| {
+            app.onboarding_open = false;
+            app.cmd_palette_open = false;
+            app.output_popover_open = false;
+            app.scene_rename_open = false;
+            app.theme_menu_open = false;
+            app.menu_open = false;
+            app.optimizer_open = false;
+            app.source_menu_open = false;
+            app.app_audio_menu_open = false;
+            app.shortcuts_open = false;
+            app.active_module_tab = None;
+            app.active_plugin_tab = None;
+            app.focus_mode = false;
+            app.simple_mode = false;
+            if app.activity_feed.is_empty() {
+                app.push_activity(
+                    "Saweria",
+                    "warn",
+                    "DinaKawaii • Rp 50.000",
+                    "Semangat stream-nya kak!",
+                );
+            }
+            configure(app);
+            cx.notify();
+        });
+    });
+
+    cx.run_until_parked();
+    let img = cx.capture_screenshot(window.into())?;
+    img.save(out_path)?;
+    println!(
+        "Saved GPUI v2.3 screenshot ({width:.0}x{height:.0}) -> {}",
+        out_path.display()
+    );
+    Ok(())
+}
+
+fn main() -> anyhow::Result<()> {
+    let out_dir = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("screenshots"));
+    std::fs::create_dir_all(&out_dir)?;
+
+    // Keep `_platform` alive for the full lifetime of `cx` so `OleUninitialize()`
+    // does not run while `DirectWriteTextSystem` is still active.
+    let _platform = gpui_platform::current_platform(false);
+    let text_system = _platform.text_system();
+    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
+        gpui_renderer_wgpu::WgpuHeadlessRenderer::new()
+            .map(|r| Some(Box::new(r) as Box<dyn gpui::PlatformHeadlessRenderer>))
+    });
+
+    let controller = StudioController::initialize();
+    let original_profile = controller.build_profile_snapshot();
+    let chat_was_installed = controller.is_module_installed("mod.live-chat-pro");
+    if !chat_was_installed {
+        let _ = controller.install_module("mod.live-chat-pro");
+    }
+    if controller.chat_pro_messages().is_empty() {
+        controller.chat_pro_push_test(
+            ChatPlatform::YouTube,
+            "RakaGaming",
+            "Gambar stream mulus banget 60fps tanpa drop!",
+        );
+        controller.chat_pro_push_test(
+            ChatPlatform::TikTok,
+            "NadiaVibes",
+            "Halo kak! Suara mic-nya jernih banget pakai RNNoise",
+        );
+        controller.chat_pro_push_test(
+            ChatPlatform::Twitch,
+            "BimaDev",
+            "Mode On-Air dock chat sebelah preview bikin gampang baca chat",
+        );
+        controller.chat_pro_push_test(
+            ChatPlatform::YouTube,
+            "KiraVTuber",
+            "Popout Monitor 2 & canvas snap 1/3 bikin rapi banget!",
+        );
+    }
+
+    let active_sid = controller.active_scene_id();
+    let pip_id = "v23-demo-pip".to_string();
+    let pip_tr = LayerTransform {
+        x: 1.0 / 3.0,
+        y: 0.54,
+        w: 0.30,
+        h: 0.34,
+        corner_radius: 16.0,
+        ..LayerTransform::pip_bottom_right()
+    };
+    controller.add_layer(
+        &active_sid,
+        SceneLayer {
+            id: pip_id.clone(),
+            name: "Kamera PiP".to_string(),
+            source_kind: SourceKind::ColorBackdrop {
+                color_a: [68, 92, 232, 235],
+                color_b: [236, 72, 153, 235],
+            },
+            enabled: true,
+            visibility: LayerVisibility::Both,
+            landscape: pip_tr.clone(),
+            portrait: pip_tr,
+            filter: LayerFilter::default(),
+        },
+    );
+
+    println!(
+        "Resolved Phosphor font family: {}",
+        kansocast::icons::phosphor_font_family()
+    );
+
+    // 1. Ultrawide 21:9 (2560x1080): 3 columns + Dual Right Dock + Direct Canvas Overlay
+    let pip_1 = pip_id.clone();
+    render_main_viewport(
+        &mut cx,
+        &controller,
+        2560.0,
+        1080.0,
+        &out_dir.join("v23_01_ultrawide_2560x1080.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.controller.set_studio_mode(false);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.persisted_layout.ultrawide_dual_dock = true;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("inspector");
+            app.selected_layer_id = Some(pip_1);
+            app.show_canvas_handles = true;
+            app.show_safe_zone = true;
+        },
+    )?;
+
+    // 2. Portrait Vertical Monitor (1080x1920): Top Stage -> Compact Deck -> Full-Width On-Air Chat Dock
+    render_main_viewport(
+        &mut cx,
+        &controller,
+        1080.0,
+        1920.0,
+        &out_dir.join("v23_02_portrait_1080x1920.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            app.apply_layout_preset(LayoutPreset::VerticalTikTok);
+            app.controller.set_studio_mode(false);
+            app.workspace_mode = WorkspaceMode::OnAir;
+            app.live_feed_tab = LiveFeedTab::Chat;
+            app.hub_open = true;
+            app.show_canvas_handles = false;
+        },
+    )?;
+
+    // 3. Half-Screen 50% Desktop Snap (960x1040): Merged Adegan|Layar Card + Compact Audio/Output
+    let pip_3 = pip_id.clone();
+    render_main_viewport(
+        &mut cx,
+        &controller,
+        960.0,
+        1040.0,
+        &out_dir.join("v23_03_halfscreen_960x1040.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Graphite Deck (Console)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.controller.set_studio_mode(false);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.merged_deck_tab = MergedDeckTab::Layers;
+            app.hub_open = false;
+            app.selected_layer_id = Some(pip_3);
+            app.show_canvas_handles = true;
+        },
+    )?;
+
+    // 4. Laptop 1280x720 On-Air Mode
+    render_main_viewport(
+        &mut cx,
+        &controller,
+        1280.0,
+        720.0,
+        &out_dir.join("v23_04_laptop_1280x720_onair.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Field Console (Console)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::LaptopSingle);
+            app.controller.set_studio_mode(false);
+            app.workspace_mode = WorkspaceMode::OnAir;
+            app.live_feed_tab = LiveFeedTab::Chat;
+            app.hub_open = true;
+            app.show_canvas_handles = false;
+        },
+    )?;
+
+    // 5. Standard Desktop (1380x860) — Direct Canvas Manipulation + 1/3 Magnetic Snap Guide (Light Theme)
+    let pip_5 = pip_id.clone();
+    render_main_viewport(
+        &mut cx,
+        &controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_05_standard_1380x860_canvas_edit.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Alabaster Studio (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.controller.set_studio_mode(false);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("inspector");
+            app.selected_layer_id = Some(pip_5);
+            app.show_canvas_handles = true;
+            app.snap_enabled = true;
+            app.show_safe_zone = true;
+            app.active_snap_guides = (Some(1.0 / 3.0), None);
+        },
+    )?;
+
+    // 6. Native Monitor-2 Popout Window (LiveFeedPopoutView, 420x760)
+    controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+    let ctrl_pop = controller.clone();
+    let pop_win = cx.open_window(size(px(420.0), px(760.0)), move |_, cx| {
+        cx.new(|cx| LiveFeedPopoutView::new(ctrl_pop.clone(), false, cx))
+    })?;
+    cx.run_until_parked();
+    let img_pop = cx.capture_screenshot(pop_win.into())?;
+    let pop_path = out_dir.join("v23_06_popout_live_feed_420x760.png");
+    img_pop.save(&pop_path)?;
+    println!("Saved GPUI v2.3 screenshot (420x760 Popout) -> {}", pop_path.display());
+
+    // Restore clean user profile state on disk
+    controller.set_studio_mode(false);
+    controller.apply_profile_snapshot(original_profile);
+    if !chat_was_installed {
+        let _ = controller.uninstall_module("mod.live-chat-pro");
+    }
+    controller.save_profile();
+    controller.shutdown();
+    drop(cx);
+    Ok(())
+}

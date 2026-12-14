@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core-types",
+    "crates/capture-win",
+    "crates/audio-engine",
+    "crates/compositor-gpu",
+    "crates/encoder-output",
+    "crates/plugin-runtime",
+    "crates/kanso-modules",
+    "crates/studio-core",
+    "crates/studio-app",
+    "crates/studio-gpui",
+]
+
+[workspace.package]
+version = "2.3.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+parking_lot = "0.12"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+bytemuck = { version = "1", features = ["derive"] }

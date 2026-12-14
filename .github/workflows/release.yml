@@ -1,0 +1,51 @@
+name: KansoCast Release CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  windows-build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install FFmpeg & NSIS
+        run: |
+          choco install ffmpeg nsis -y
+          echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+
+      - name: Run Full Pure Rust Workspace Tests
+        run: cargo test --workspace --manifest-path Cargo.toml
+
+      - name: Build & Package KansoCast v2.3 GPUI Release
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1
+        # Optional Free Open-Source Windows Code Signing via SignPath Foundation (https://signpath.org):
+        # Set KANSO_SIGN_PFX / KANSO_SIGN_PASSWORD secrets or trigger a SignPath artifact-signing job
+        # on tagged public releases so Windows SmartScreen warnings disappear at $0 cost.
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kansocast-win64
+          path: |
+            dist/KansoCast-v*-win64-portable.zip
+            dist/KansoCast-v*-win64-setup.exe
+            dist/SHA256SUMS.txt

@@ -1,0 +1,10 @@
+id = "kanso.wasm-ticker"
+name = "WASM Ticker"
+version = "1.0.0"
+author = "KansoCast Official"
+description = "Sandboxed WebAssembly (wasmi 2.0) live ticker running natively."
+runtime = "wasm"
+entry = "plugin.wat"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["overlay", "dock_panel"]

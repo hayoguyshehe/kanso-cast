@@ -1,0 +1,20 @@
+name: Feature / Plugin Request
+description: Usulkan fitur baru atau ide plugin / Suggest a new feature or plugin idea
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Streamer Workflow Need
+      description: Ceritakan masalah saat live streaming / rekaman yang ingin diselesaikan.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Should this be built-in or an opt-in Zero-Bloat Module / Plugin?
+      options:
+        - Opt-in Module / Plugin (Zero-Bloat)
+        - Core UI / Compositor
+        - Not sure

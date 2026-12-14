@@ -1,0 +1,21 @@
+name: Compatibility & Fallback CI (Non-NVIDIA Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-non-nvidia-compat:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install FFmpeg (CPU fallback test)
+        run: choco install ffmpeg -y --no-progress
+      - name: Run core & modular Pure Rust test suites
+        run: |
+          cargo test -p core-types -p capture-win -p audio-engine -p plugin-runtime -p kanso-modules --lib
+          cargo test -p encoder-output --test compatibility_matrix_test -- --nocapture

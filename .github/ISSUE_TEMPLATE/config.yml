@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Community Discussions & Creator Help
+    url: https://github.com/hayoguyshehe/kanso-cast/discussions
+    about: Ask questions, share stream setups, or test beta builds together.
+  - name: Security Policy
+    url: https://github.com/hayoguyshehe/kanso-cast/blob/main/SECURITY.md
+    about: How secrets, plugins, and LAN companion ports are protected.

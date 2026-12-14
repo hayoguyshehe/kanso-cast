@@ -1,0 +1,11 @@
+id = "kanso.youtube-live"
+name = "YouTube Live Chat"
+version = "1.0.0"
+author = "KansoCast Official"
+description = "YouTube Data API v3 live chat poller routed into Unified Multi-Chat."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["dock_panel"]
+permissions = ["net:https://www.googleapis.com/*"]

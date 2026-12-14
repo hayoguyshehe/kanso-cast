@@ -1,0 +1,14 @@
+[package]
+name = "compositor-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-types = { path = "../core-types" }
+wgpu = "24"
+pollster = "0.4"
+bytemuck.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+anyhow.workspace = true
+tracing.workspace = true

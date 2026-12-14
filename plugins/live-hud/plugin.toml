@@ -1,0 +1,10 @@
+id = "kanso.live-hud"
+name = "Live Telemetry HUD"
+version = "0.1.0"
+author = "KansoCast"
+description = "On-canvas recording badge, timer, encoder readout, and live audio meter bar."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "both"
+capabilities = ["overlay", "dock_panel"]

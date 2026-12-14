@@ -1,0 +1,10 @@
+id = "kanso.multi-chat"
+name = "Multi-Chat & Goal"
+version = "0.1.0"
+author = "KansoCast"
+description = "Unified Multi-Chat dock with interactive host messages and an on-canvas Follower Goal bar."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["overlay", "dock_panel"]

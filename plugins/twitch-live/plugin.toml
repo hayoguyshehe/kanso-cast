@@ -1,0 +1,11 @@
+id = "kanso.twitch-live"
+name = "Twitch IRC Chat"
+version = "1.0.0"
+author = "KansoCast Official"
+description = "Connects over WebSocket IRC to Twitch chat & feeds Multi-Chat."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["dock_panel"]
+permissions = ["net:wss://irc-ws.chat.twitch.tv/*"]

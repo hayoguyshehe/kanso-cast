@@ -1,0 +1,41 @@
+name: Bug Report
+description: Laporkan bug, crash, atau kendala kompatibilitas GPU / Report a bug or GPU issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Terima kasih membantu membuat KansoCast lebih stabil! Mohon **jangan pernah menempelkan Stream Key atau API Key** di laporan ini.
+  - type: input
+    id: version
+    attributes:
+      label: KansoCast Version
+      placeholder: e.g. v2.3.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: gpu
+    attributes:
+      label: GPU / Encoder Used
+      options:
+        - NVIDIA (NVENC)
+        - AMD (AMF)
+        - Intel (QSV)
+        - CPU Fallback (x264)
+        - Unknown / Not Sure
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows Version & Monitor Setup
+      placeholder: e.g. Windows 11 24H2, 1920x1080 laptop / 2560x1080 ultrawide / dual monitor
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce
+      placeholder: Describe what you clicked and what went wrong.
+    validations:
+      required: true

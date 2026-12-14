@@ -1,0 +1,10 @@
+id = "kanso.stream-alerts"
+name = "Stream Alerts"
+version = "0.1.0"
+author = "KansoCast"
+description = "Streamlabs-style Alert Box pop-ups and Activity Feed (Selective Recording: Stream Only)."
+runtime = "rhai"
+entry = "main.rhai"
+enabled = true
+visibility = "streamOnly"
+capabilities = ["overlay", "dock_panel"]
