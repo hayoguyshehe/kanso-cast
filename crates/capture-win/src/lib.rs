@@ -310,6 +310,8 @@ pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
     vec![CaptureTargetKind::Monitor {
         index: 0,
         name: "Primary Display (Phase 2 ScreenCaptureKit/PipeWire)".to_string(),
+        width: 1920,
+        height: 1080,
         is_primary: true,
     }]
 }
