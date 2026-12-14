@@ -2,20 +2,17 @@ use std::f32::consts::TAU;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use core_types::{
-    CanvasPreset, InputPixelFormat, OutputContainer, RecordingConfig, StreamCanvasTarget,
-    StreamProtocol, StreamTarget, VideoEncoderKind,
+    hide_console_window, CanvasPreset, InputPixelFormat, OutputContainer, RecordingConfig,
+    StreamCanvasTarget, StreamProtocol, StreamTarget, VideoEncoderKind,
 };
 use encoder_output::{
     build_tee_muxer_string, find_ffmpeg, find_ffprobe, FfmpegStreamer, ReplayBufferSession,
 };
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn generate_sine_pcm_10ms(sample_idx: &mut usize, freq_hz: f32) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(960 * 4);
@@ -137,19 +134,18 @@ fn multistream_tee_fanout_writes_two_valid_streams_simultaneously() {
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
         for p in [&out1, &out2] {
-            let probe = Command::new(&ffprobe)
-                .args([
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_type,codec_name",
-                    "-of",
-                    "default=noprint_wrappers=1",
-                ])
-                .arg(p)
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .expect("ffprobe tee output");
+            let mut cmd = Command::new(&ffprobe);
+            cmd.args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "default=noprint_wrappers=1",
+            ])
+            .arg(p);
+            hide_console_window(&mut cmd);
+            let probe = cmd.output().expect("ffprobe tee output");
             assert!(probe.status.success());
             let txt = String::from_utf8_lossy(&probe.stdout);
             assert!(txt.contains("codec_name=h264"), "Missing h264 in {:?}: {txt}", p);
@@ -213,19 +209,18 @@ fn replay_buffer_saves_instant_clip_under_one_second() {
     assert!(size > 5_000, "Saved replay clip too small: {size}");
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let probe = Command::new(&ffprobe)
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name",
-                "-of",
-                "default=noprint_wrappers=1",
-            ])
-            .arg(&clip_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("ffprobe replay clip");
+        let mut cmd = Command::new(&ffprobe);
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&clip_path);
+        hide_console_window(&mut cmd);
+        let probe = cmd.output().expect("ffprobe replay clip");
         assert!(probe.status.success());
         let txt = String::from_utf8_lossy(&probe.stdout);
         assert!(txt.contains("codec_name=h264"), "Missing h264 in replay: {txt}");

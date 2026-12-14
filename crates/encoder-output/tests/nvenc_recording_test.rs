@@ -1,15 +1,13 @@
 use std::f32::consts::TAU;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::Duration;
 
 use core_types::{
-    CanvasPreset, InputPixelFormat, OutputContainer, RecordingConfig, VideoEncoderKind,
+    hide_console_window, CanvasPreset, InputPixelFormat, OutputContainer, RecordingConfig,
+    VideoEncoderKind,
 };
 use encoder_output::{find_ffmpeg, find_ffprobe, probe_encoders, FfmpegRecorder};
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn pick_test_h264_encoder(ffmpeg: &std::path::Path) -> VideoEncoderKind {
     let encoders = probe_encoders(ffmpeg);
@@ -101,19 +99,18 @@ fn nvenc_dual_pipe_recording_creates_valid_mkv_with_video_and_audio() {
     );
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let out = Command::new(ffprobe)
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name",
-                "-of",
-                "default=noprint_wrappers=1",
-            ])
-            .arg(&out_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("run ffprobe");
+        let mut cmd = Command::new(ffprobe);
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&out_path);
+        hide_console_window(&mut cmd);
+        let out = cmd.output().expect("run ffprobe");
         assert!(out.status.success(), "ffprobe failed");
         let text = String::from_utf8_lossy(&out.stdout);
         println!("ffprobe streams:\n{text}");
@@ -207,19 +204,18 @@ fn dual_canvas_nvenc_records_landscape_and_portrait_simultaneously() {
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
         for p in [&path_land, &path_port] {
-            let out = Command::new(&ffprobe)
-                .args([
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_type,codec_name",
-                    "-of",
-                    "default=noprint_wrappers=1",
-                ])
-                .arg(p)
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .expect("ffprobe dual output");
+            let mut cmd = Command::new(&ffprobe);
+            cmd.args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "default=noprint_wrappers=1",
+            ])
+            .arg(p);
+            hide_console_window(&mut cmd);
+            let out = cmd.output().expect("ffprobe dual output");
             assert!(out.status.success());
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(text.contains("codec_name=h264"), "Missing video in {:?}: {text}", p);
@@ -294,19 +290,18 @@ fn gpu_nv12_h264_nvenc_encodes_valid_mkv() {
     assert!(stats.output_bytes > 2_000, "NV12 MKV too small: {}", stats.output_bytes);
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let out = Command::new(&ffprobe)
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name,pix_fmt",
-                "-of",
-                "default=noprint_wrappers=1",
-            ])
-            .arg(&out_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("ffprobe nv12 mkv");
+        let mut cmd = Command::new(&ffprobe);
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,pix_fmt",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&out_path);
+        hide_console_window(&mut cmd);
+        let out = cmd.output().expect("ffprobe nv12 mkv");
         assert!(out.status.success());
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("codec_name=h264"), "Missing h264: {text}");
@@ -376,19 +371,18 @@ fn multi_track_mkv_records_three_independent_audio_tracks() {
     assert!(stats.output_bytes > 5_000);
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let out = Command::new(&ffprobe)
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name",
-                "-of",
-                "default=noprint_wrappers=1",
-            ])
-            .arg(&out_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("run ffprobe on 3-track MKV");
+        let mut cmd = Command::new(&ffprobe);
+        cmd.args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&out_path);
+        hide_console_window(&mut cmd);
+        let out = cmd.output().expect("run ffprobe on 3-track MKV");
         assert!(out.status.success());
         let text = String::from_utf8_lossy(&out.stdout);
         let aac_count = text.matches("codec_name=aac").count();

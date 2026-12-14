@@ -1,21 +1,35 @@
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc;
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::thread::{self, JoinHandle};
+#[cfg(windows)]
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
+#[cfg(windows)]
+use anyhow::anyhow;
 use core_types::WebcamDeviceInfo;
+#[cfg(windows)]
 use nokhwa::pixel_format::RgbAFormat;
+#[cfg(windows)]
 use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
 };
+#[cfg(windows)]
 use nokhwa::Camera;
+#[cfg(windows)]
 use tracing::{info, warn};
 
-use crate::{CapturedFrame, LatestFrameSlot};
+#[cfg(windows)]
+use crate::CapturedFrame;
+use crate::LatestFrameSlot;
 
 /// Enumerates connected webcams / video capture devices using Windows Media Foundation.
+#[cfg(windows)]
 pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
     match nokhwa::query(ApiBackend::MediaFoundation) {
         Ok(infos) => infos
@@ -42,12 +56,14 @@ pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
 }
 
 /// Active Media Foundation webcam capture session writing RGBA8 frames into `LatestFrameSlot`.
+#[cfg(windows)]
 pub struct WebcamSession {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     slot: LatestFrameSlot,
 }
 
+#[cfg(windows)]
 impl WebcamSession {
     pub fn start(device_index: usize, slot: LatestFrameSlot) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -135,12 +151,14 @@ impl WebcamSession {
     }
 }
 
+#[cfg(windows)]
 impl Drop for WebcamSession {
     fn drop(&mut self) {
         self.stop_inner();
     }
 }
 
+#[cfg(windows)]
 fn open_camera_with_fallback(device_index: usize) -> Result<Camera> {
     let idx = CameraIndex::Index(device_index as u32);
     let requests = [
@@ -162,4 +180,27 @@ fn open_camera_with_fallback(device_index: usize) -> Result<Camera> {
     Err(anyhow!(
         "Could not initialize MediaFoundation webcam #{device_index}: {last_err}"
     ))
+}
+
+#[cfg(not(windows))]
+pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub struct WebcamSession {
+    slot: LatestFrameSlot,
+}
+
+#[cfg(not(windows))]
+impl WebcamSession {
+    pub fn start(_device_index: usize, _slot: LatestFrameSlot) -> Result<Self> {
+        Err(anyhow::anyhow!(
+            "Webcam capture on macOS/Linux lands in Cross-Platform Phase 2 (AVFoundation / V4L2)"
+        ))
+    }
+
+    pub fn stop(self) {
+        self.slot.clear();
+    }
 }

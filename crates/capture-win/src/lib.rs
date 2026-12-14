@@ -4,10 +4,14 @@ pub mod webcam;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
+#[cfg(windows)]
+use anyhow::anyhow;
 use arc_swap::ArcSwapOption;
 use core_types::CaptureTargetKind;
+#[cfg(windows)]
 use tracing::{debug, info, warn};
+#[cfg(windows)]
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
     frame::Frame,
@@ -20,6 +24,7 @@ use windows_capture::{
     window::Window,
 };
 
+#[cfg(windows)]
 const IGNORED_WINDOW_TITLES: &[&str] = &[
     "Program Manager",
     "Default IME",
@@ -69,6 +74,7 @@ impl LatestFrameSlot {
 }
 
 /// Enumerates physical monitors and visible application windows suitable for WGC.
+#[cfg(windows)]
 pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
     let mut targets = Vec::new();
     let primary_handle = Monitor::primary().ok().map(|m| m.as_raw_hmonitor());
@@ -142,15 +148,18 @@ pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
     targets
 }
 
+#[cfg(windows)]
 struct HandlerFlags {
     slot: LatestFrameSlot,
 }
 
+#[cfg(windows)]
 struct WgcHandler {
     slot: LatestFrameSlot,
     scratch: Vec<u8>,
 }
 
+#[cfg(windows)]
 impl GraphicsCaptureApiHandler for WgcHandler {
     type Flags = HandlerFlags;
     type Error = anyhow::Error;
@@ -198,11 +207,13 @@ impl GraphicsCaptureApiHandler for WgcHandler {
 }
 
 /// Active Windows Graphics Capture session handle.
+#[cfg(windows)]
 pub struct WgcSession {
     control: Option<CaptureControl<WgcHandler, anyhow::Error>>,
     slot: LatestFrameSlot,
 }
 
+#[cfg(windows)]
 impl WgcSession {
     /// Starts free-threaded Windows Graphics Capture for a monitor or window target.
     pub fn start(
@@ -287,9 +298,42 @@ impl WgcSession {
     }
 }
 
+#[cfg(windows)]
 impl Drop for WgcSession {
     fn drop(&mut self) {
         self.stop_inner();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
+    vec![CaptureTargetKind::Monitor {
+        index: 0,
+        name: "Primary Display (Phase 2 ScreenCaptureKit/PipeWire)".to_string(),
+        is_primary: true,
+    }]
+}
+
+#[cfg(not(windows))]
+pub struct WgcSession {
+    slot: LatestFrameSlot,
+}
+
+#[cfg(not(windows))]
+impl WgcSession {
+    pub fn start(
+        _target: &CaptureTargetKind,
+        _slot: LatestFrameSlot,
+        _capture_cursor: bool,
+        _draw_border: bool,
+    ) -> Result<Self> {
+        Err(anyhow::anyhow!(
+            "Live display/window capture on macOS/Linux lands in Cross-Platform Phase 2 (ScreenCaptureKit / PipeWire)"
+        ))
+    }
+
+    pub fn stop(self) {
+        self.slot.clear();
     }
 }
 

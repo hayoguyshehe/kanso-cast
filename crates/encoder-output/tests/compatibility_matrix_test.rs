@@ -1,19 +1,16 @@
 use std::f32::consts::TAU;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
 use compositor_gpu::{FitMode, SoftwareCompositor};
 use core_types::{
-    GpuInfo, InputPixelFormat, ModuleInstallState, OutputContainer, RecordingConfig,
-    VideoEncoderKind,
+    hide_console_window, GpuInfo, InputPixelFormat, ModuleInstallState, OutputContainer,
+    RecordingConfig, VideoEncoderKind,
 };
 use encoder_output::{auto_optimize, build_ffmpeg_args_multi, find_ffmpeg, find_ffprobe, FfmpegRecorder};
 use kanso_modules::ModuleManager;
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[test]
 fn hardware_compatibility_matrix_selects_vendor_encoders_and_x264_fallback() {
@@ -172,7 +169,8 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
     );
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let probe = Command::new(&ffprobe)
+        let mut probe_cmd = Command::new(&ffprobe);
+        probe_cmd
             .args([
                 "-v",
                 "error",
@@ -181,10 +179,9 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
                 "-of",
                 "default=noprint_wrappers=1",
             ])
-            .arg(&out_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("ffprobe x264");
+            .arg(&out_path);
+        hide_console_window(&mut probe_cmd);
+        let probe = probe_cmd.output().expect("ffprobe x264");
         let txt = String::from_utf8_lossy(&probe.stdout);
         assert!(txt.contains("h264") && txt.contains("aac"));
     }

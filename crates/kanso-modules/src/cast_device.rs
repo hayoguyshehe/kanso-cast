@@ -1,6 +1,5 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use capture_win::{CapturedFrame, LatestFrameSlot};
+use core_types::hide_console_window;
 use encoder_output::find_ffmpeg;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -18,7 +18,8 @@ use tungstenite::Message;
 use crate::net_auth::{authorize_or_401, new_pair_token};
 use crate::registry::{detect_local_lan_ip, qr_matrix};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const SCRCPY_BIN: &str = if cfg!(windows) { "scrcpy.exe" } else { "scrcpy" };
+const ADB_BIN: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,7 +120,7 @@ impl CastDeviceService {
             .latest()
             .map(|f| format!("{}x{}", f.width, f.height))
             .unwrap_or_else(|| "Idle".to_string());
-        let scrcpy_available = find_tool(&self.module_runtime_dir, "scrcpy.exe").is_some();
+        let scrcpy_available = find_tool(&self.module_runtime_dir, SCRCPY_BIN).is_some();
         let adb_devices = self.detect_android_adb_devices();
         CastStats {
             wireless_port: self.port,
@@ -143,27 +144,27 @@ impl CastDeviceService {
         let h = height.max(240) & !1;
         let frame_bytes = (w as usize) * (h as usize) * 4;
 
-        let mut child = Command::new(&ffmpeg)
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-fflags",
-                "nobuffer",
-                "-i",
-                &url,
-                "-vf",
-                &format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"),
-                "-pix_fmt",
-                "rgba",
-                "-f",
-                "rawvideo",
-                "pipe:1",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+        let mut cmd = Command::new(&ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-fflags",
+            "nobuffer",
+            "-i",
+            &url,
+            "-vf",
+            &format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"),
+            "-pix_fmt",
+            "rgba",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+        hide_console_window(&mut cmd);
+        let mut child = cmd.spawn()?;
 
         let mut stdout = child
             .stdout
@@ -205,14 +206,13 @@ impl CastDeviceService {
     }
 
     pub fn detect_android_adb_devices(&self) -> Vec<String> {
-        let Some(adb) = find_tool(&self.module_runtime_dir, "adb.exe") else {
+        let Some(adb) = find_tool(&self.module_runtime_dir, ADB_BIN) else {
             return Vec::new();
         };
-        let Ok(out) = Command::new(adb)
-            .arg("devices")
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        else {
+        let mut cmd = Command::new(adb);
+        cmd.arg("devices");
+        hide_console_window(&mut cmd);
+        let Ok(out) = cmd.output() else {
             return Vec::new();
         };
         let txt = String::from_utf8_lossy(&out.stdout);
@@ -232,9 +232,9 @@ impl CastDeviceService {
     }
 
     pub fn launch_android_usb_scrcpy(&mut self, serial: Option<&str>) -> Result<()> {
-        let scrcpy = find_tool(&self.module_runtime_dir, "scrcpy.exe").ok_or_else(|| {
+        let scrcpy = find_tool(&self.module_runtime_dir, SCRCPY_BIN).ok_or_else(|| {
             anyhow!(
-                "Optional scrcpy.exe not found in {:?} or PATH",
+                "Optional {SCRCPY_BIN} not found in {:?} or PATH",
                 self.module_runtime_dir
             )
         })?;
@@ -281,11 +281,14 @@ fn find_tool(runtime_dir: &PathBuf, name: &str) -> Option<PathBuf> {
     if tools.exists() {
         return Some(tools);
     }
-    if let Ok(out) = Command::new("where.exe")
-        .arg(name)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
+    #[cfg(windows)]
+    let which_cmd = "where.exe";
+    #[cfg(not(windows))]
+    let which_cmd = "which";
+    let mut cmd = Command::new(which_cmd);
+    cmd.arg(name);
+    hide_console_window(&mut cmd);
+    if let Ok(out) = cmd.output() {
         if out.status.success() {
             if let Some(line) = String::from_utf8_lossy(&out.stdout)
                 .lines()

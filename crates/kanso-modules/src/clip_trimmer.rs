@@ -1,16 +1,14 @@
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 
 use anyhow::{anyhow, Context, Result};
+use core_types::hide_console_window;
 use encoder_output::find_ffmpeg;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -245,9 +243,10 @@ pub fn trim_and_export_clip(req: &ClipExportRequest) -> Result<PathBuf> {
         .join(format!("{stem}_{ts}_{suffix}.{ext}"));
 
     let args = build_ffmpeg_clip_args(req, &out_path).context("build trim args")?;
-    let out = Command::new(&ffmpeg)
-        .args(&args)
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut cmd = Command::new(&ffmpeg);
+    cmd.args(&args);
+    hide_console_window(&mut cmd);
+    let out = cmd
         .output()
         .context("execute ffmpeg clip export")?;
     if !out.status.success() {
@@ -289,25 +288,24 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("kanso_clip_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&tmp).unwrap();
         let src_mkv = tmp.join("source.mkv");
-        let gen = Command::new(&ffmpeg)
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=0x1e293b:s=640x360:d=2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                &src_mkv.to_string_lossy(),
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .expect("generate synthetic mkv");
+        let mut cmd = Command::new(&ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x1e293b:s=640x360:d=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            &src_mkv.to_string_lossy(),
+        ]);
+        hide_console_window(&mut cmd);
+        let gen = cmd.output().expect("generate synthetic mkv");
         assert!(gen.status.success());
 
         let real_req = ClipExportRequest {

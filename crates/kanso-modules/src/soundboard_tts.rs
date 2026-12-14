@@ -1,15 +1,14 @@
 use std::f32::consts::TAU;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{anyhow, Context, Result};
+use core_types::hide_console_window;
 use encoder_output::find_ffmpeg;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SAMPLE_RATE: f32 = 48_000.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,28 +219,27 @@ pub fn decode_audio_file_to_48k_stereo(path: &Path) -> Result<Vec<f32>> {
         anyhow::bail!("Audio file not found: {:?}", path);
     }
     let ffmpeg = find_ffmpeg().ok_or_else(|| anyhow!("FFmpeg binary not found"))?;
-    let out = Command::new(&ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            &path.to_string_lossy(),
-            "-t",
-            "15",
-            "-f",
-            "f32le",
-            "-acodec",
-            "pcm_f32le",
-            "-ac",
-            "2",
-            "-ar",
-            "48000",
-            "pipe:1",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .context("decode audio clip with ffmpeg")?;
+    let mut cmd = Command::new(&ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        &path.to_string_lossy(),
+        "-t",
+        "15",
+        "-f",
+        "f32le",
+        "-acodec",
+        "pcm_f32le",
+        "-ac",
+        "2",
+        "-ar",
+        "48000",
+        "pipe:1",
+    ]);
+    hide_console_window(&mut cmd);
+    let out = cmd.output().context("decode audio clip with ffmpeg")?;
     if !out.status.success() {
         anyhow::bail!(
             "Failed decoding audio '{}': {}",
@@ -324,46 +322,86 @@ pub fn parse_pcm_wav_to_48k_stereo(wav: &[u8]) -> Result<Vec<f32>> {
     Ok(out)
 }
 
-/// Generates 100% offline spoken TTS voice audio via built-in Windows SAPI `System.Speech`.
+/// Generates 100% offline spoken TTS voice audio via built-in OS speech synthesis (SAPI on Windows, `say` on macOS).
 pub fn synthesize_windows_tts_48k_stereo(text: &str, rate: i32) -> Result<Vec<f32>> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         anyhow::bail!("TTS text is empty");
     }
-    let tmp_wav = std::env::temp_dir().join(format!(
-        "kanso_tts_{}_{}.wav",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    ));
 
-    let script = concat!(
-        "Add-Type -AssemblyName System.Speech; ",
-        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ",
-        "$s.Rate = [int]$env:KANSO_TTS_RATE; ",
-        "$s.SetOutputToWaveFile($env:KANSO_TTS_WAV); ",
-        "$s.Speak($env:KANSO_TTS_TEXT); ",
-        "$s.Dispose();"
-    );
+    #[cfg(windows)]
+    {
+        let tmp_wav = std::env::temp_dir().join(format!(
+            "kanso_tts_{}_{}.wav",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
 
-    let out = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("KANSO_TTS_TEXT", trimmed)
-        .env("KANSO_TTS_RATE", rate.clamp(-6, 6).to_string())
-        .env("KANSO_TTS_WAV", tmp_wav.to_string_lossy().as_ref())
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .context("launch Windows SAPI TTS")?;
-
-    let wav_res = fs::read(&tmp_wav);
-    let _ = fs::remove_file(&tmp_wav);
-    if !out.status.success() {
-        anyhow::bail!(
-            "Windows SAPI TTS failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+        let script = concat!(
+            "Add-Type -AssemblyName System.Speech; ",
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ",
+            "$s.Rate = [int]$env:KANSO_TTS_RATE; ",
+            "$s.SetOutputToWaveFile($env:KANSO_TTS_WAV); ",
+            "$s.Speak($env:KANSO_TTS_TEXT); ",
+            "$s.Dispose();"
         );
+
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("KANSO_TTS_TEXT", trimmed)
+            .env("KANSO_TTS_RATE", rate.clamp(-6, 6).to_string())
+            .env("KANSO_TTS_WAV", tmp_wav.to_string_lossy().as_ref());
+        hide_console_window(&mut cmd);
+        let out = cmd.output().context("launch Windows SAPI TTS")?;
+
+        let wav_res = fs::read(&tmp_wav);
+        let _ = fs::remove_file(&tmp_wav);
+        if !out.status.success() {
+            anyhow::bail!(
+                "Windows SAPI TTS failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        let wav = wav_res.context("read generated TTS WAV")?;
+        return parse_pcm_wav_to_48k_stereo(&wav);
     }
-    let wav = wav_res.context("read generated TTS WAV")?;
-    parse_pcm_wav_to_48k_stereo(&wav)
+
+    #[cfg(target_os = "macos")]
+    {
+        let wpm = (180 + rate.clamp(-6, 6) * 15).clamp(90, 300);
+        let tmp_aiff = std::env::temp_dir().join(format!(
+            "kanso_tts_{}_{}.aiff",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let out = Command::new("/usr/bin/say")
+            .args([
+                "-r",
+                &wpm.to_string(),
+                "-o",
+                &tmp_aiff.to_string_lossy(),
+                "--",
+                trimmed,
+            ])
+            .output()
+            .context("launch macOS say TTS")?;
+        if !out.status.success() {
+            let _ = fs::remove_file(&tmp_aiff);
+            anyhow::bail!(
+                "macOS say TTS failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        let pcm = decode_audio_file_to_48k_stereo(&tmp_aiff);
+        let _ = fs::remove_file(&tmp_aiff);
+        return pcm;
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = rate;
+        anyhow::bail!("System TTS on Linux requires espeak-ng/piper (Cross-Platform Phase 4)")
+    }
 }
 
 #[cfg(test)]

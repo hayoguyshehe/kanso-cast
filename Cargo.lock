@@ -1808,6 +1808,7 @@ dependencies = [
  "compositor-gpu",
  "core-types",
  "kanso-modules",
+ "libc",
  "parking_lot",
  "serde",
  "serde_json",

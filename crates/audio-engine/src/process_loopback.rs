@@ -1,14 +1,24 @@
+#[cfg(windows)]
 use std::collections::HashSet;
+#[cfg(windows)]
 use std::mem::size_of;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::mpsc;
+#[cfg(windows)]
 use std::thread::{self, JoinHandle};
+#[cfg(windows)]
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use core_types::AudioProcessInfo;
+#[cfg(windows)]
 use tracing::{info, warn};
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
@@ -18,23 +28,31 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CoInitializeEx, CoUninitialize, IAgileObject, IAgileObject_Impl, COINIT_MULTITHREADED,
 };
+#[cfg(windows)]
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+#[cfg(windows)]
 use windows::Win32::System::Variant::VT_BLOB;
+#[cfg(windows)]
 use windows_core::{implement, Interface, IUnknown, HRESULT, PROPVARIANT};
 
+use crate::AudioShared;
+#[cfg(windows)]
 use crate::{
-    normalize_to_stereo_48k, take_channel_producer, AudioShared, TARGET_CHANNELS,
-    TARGET_SAMPLE_RATE,
+    normalize_to_stereo_48k, take_channel_producer, TARGET_CHANNELS, TARGET_SAMPLE_RATE,
 };
+#[cfg(windows)]
 use ringbuf::traits::Producer;
 
+#[cfg(windows)]
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 
+#[cfg(windows)]
 #[repr(C)]
 struct PropVariantBlob {
     vt: u16,
@@ -46,15 +64,19 @@ struct PropVariantBlob {
     p_blob_data: *mut u8,
 }
 
+#[cfg(windows)]
 const _: () = assert!(size_of::<PropVariantBlob>() == size_of::<PROPVARIANT>());
 
+#[cfg(windows)]
 #[implement(IActivateAudioInterfaceCompletionHandler, IAgileObject)]
 struct ActivationHandler {
     tx: mpsc::SyncSender<()>,
 }
 
+#[cfg(windows)]
 impl IAgileObject_Impl for ActivationHandler_Impl {}
 
+#[cfg(windows)]
 impl IActivateAudioInterfaceCompletionHandler_Impl for ActivationHandler_Impl {
     fn ActivateCompleted(
         &self,
@@ -66,6 +88,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for ActivationHandler_Impl {
 }
 
 /// Enumerates running Windows processes suitable for Per-Application WASAPI Loopback capture.
+#[cfg(windows)]
 pub fn list_audio_processes() -> Vec<AudioProcessInfo> {
     let mut list = Vec::new();
     let mut seen_names = HashSet::new();
@@ -110,11 +133,13 @@ pub fn list_audio_processes() -> Vec<AudioProcessInfo> {
 }
 
 /// Owns a background WASAPI Per-Application Process Loopback thread (Windows 10 2004+ / Win11).
+#[cfg(windows)]
 pub struct ProcessLoopbackHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
+#[cfg(windows)]
 impl ProcessLoopbackHandle {
     pub(crate) fn start(
         pid: u32,
@@ -158,6 +183,7 @@ impl ProcessLoopbackHandle {
     }
 }
 
+#[cfg(windows)]
 impl Drop for ProcessLoopbackHandle {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -167,6 +193,7 @@ impl Drop for ProcessLoopbackHandle {
     }
 }
 
+#[cfg(windows)]
 fn run_process_loopback(
     pid: u32,
     process_name: &str,
@@ -306,7 +333,31 @@ unsafe fn run_process_loopback_inner(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(not(windows))]
+pub fn list_audio_processes() -> Vec<AudioProcessInfo> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub struct ProcessLoopbackHandle;
+
+#[cfg(not(windows))]
+impl ProcessLoopbackHandle {
+    pub(crate) fn start(
+        _pid: u32,
+        _process_name: String,
+        _channel_id: String,
+        _shared: Arc<AudioShared>,
+    ) -> Result<Self> {
+        Err(anyhow!(
+            "Per-app audio loopback on macOS/Linux lands in Cross-Platform Phase 2 (ScreenCaptureKit / PipeWire)"
+        ))
+    }
+
+    pub fn stop(self) {}
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

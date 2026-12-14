@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::Read;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,10 +9,9 @@ use std::time::Duration;
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use anyhow::{anyhow, Context, Result};
+use core_types::hide_console_window;
 
 use crate::{CapturedFrame, LatestFrameSlot};
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 static SYSTEM_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 
@@ -25,6 +23,14 @@ fn load_system_font() -> Option<&'static FontArc> {
                 r"C:\Windows\Fonts\segoeui.ttf",
                 r"C:\Windows\Fonts\arialbd.ttf",
                 r"C:\Windows\Fonts\arial.ttf",
+                "/System/Library/Fonts/SFNS.ttf",
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                "/System/Library/Fonts/Supplemental/Arial.ttf",
+                "/Library/Fonts/Arial.ttf",
+                "/System/Library/Fonts/Helvetica.ttc",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             ];
             for path in candidates {
                 if let Ok(bytes) = fs::read(path) {
@@ -284,12 +290,12 @@ impl VideoMediaSession {
                         "pipe:1".to_string(),
                     ]);
 
-                    let Ok(mut child) = Command::new(&c_ffmpeg)
-                        .args(&args)
-                        .creation_flags(CREATE_NO_WINDOW)
+                    let mut cmd = Command::new(&c_ffmpeg);
+                    cmd.args(&args)
                         .stdout(Stdio::piped())
-                        .stderr(Stdio::null())
-                        .spawn()
+                        .stderr(Stdio::null());
+                    hide_console_window(&mut cmd);
+                    let Ok(mut child) = cmd.spawn()
                     else {
                         break;
                     };

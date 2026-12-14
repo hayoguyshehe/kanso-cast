@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -5,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 use core_types::{DeckAction, DeckButton};
@@ -13,14 +16,19 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use tungstenite::Message;
+#[cfg(windows)]
 use windows::core::PCWSTR;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows::Win32::UI::Input::{
     GetRawInputData, GetRawInputDeviceInfoW, GetRawInputDeviceList, RegisterRawInputDevices,
     HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTDEVICELIST, RAWINPUTHEADER, RIDEV_INPUTSINK,
     RIDI_DEVICENAME, RID_INPUT, RIM_TYPEKEYBOARD,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, PostMessageW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW,
@@ -451,6 +459,7 @@ connect();
 
 /// Enumerates connected HID keyboards via Win32 `GetRawInputDeviceList` so the user
 /// can bind a dedicated 2nd keyboard exclusively as a macro deck without affecting keyboard #1.
+#[cfg(windows)]
 pub fn list_hid_keyboards() -> Vec<HidKeyboardInfo> {
     let mut count = 0u32;
     let header_size = std::mem::size_of::<RAWINPUTDEVICELIST>() as u32;
@@ -508,6 +517,7 @@ pub fn list_hid_keyboards() -> Vec<HidKeyboardInfo> {
     out
 }
 
+#[cfg(windows)]
 fn extract_usb_tag(path: &str) -> String {
     if let Some(vid_pos) = path.find("VID_") {
         let end = (vid_pos + 17).min(path.len());
@@ -520,6 +530,7 @@ fn extract_usb_tag(path: &str) -> String {
     }
 }
 
+#[cfg(windows)]
 struct RawInputCtx {
     target_handle: usize,
     vk_map: Arc<RwLock<HashMap<u32, DeckAction>>>,
@@ -528,6 +539,7 @@ struct RawInputCtx {
 }
 
 /// Captures WM_INPUT events exclusively from one chosen `hDevice` handle (2nd keyboard).
+#[cfg(windows)]
 pub struct MultiKeyboardListener {
     pub handle_id: usize,
     vk_map: Arc<RwLock<HashMap<u32, DeckAction>>>,
@@ -535,6 +547,7 @@ pub struct MultiKeyboardListener {
     join_handle: Option<JoinHandle<()>>,
 }
 
+#[cfg(windows)]
 impl MultiKeyboardListener {
     pub fn start(
         handle_id: usize,
@@ -652,12 +665,14 @@ impl MultiKeyboardListener {
     }
 }
 
+#[cfg(windows)]
 impl Drop for MultiKeyboardListener {
     fn drop(&mut self) {
         self.stop();
     }
 }
 
+#[cfg(windows)]
 fn build_vk_map(buttons: &[DeckButton]) -> HashMap<u32, DeckAction> {
     let mut map = HashMap::new();
     for b in buttons {
@@ -668,6 +683,7 @@ fn build_vk_map(buttons: &[DeckButton]) -> HashMap<u32, DeckAction> {
     map
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn raw_input_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -738,6 +754,33 @@ unsafe extern "system" fn raw_input_wnd_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+#[cfg(not(windows))]
+pub fn list_hid_keyboards() -> Vec<HidKeyboardInfo> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub struct MultiKeyboardListener {
+    pub handle_id: usize,
+}
+
+#[cfg(not(windows))]
+impl MultiKeyboardListener {
+    pub fn start(
+        _handle_id: usize,
+        _buttons: Vec<DeckButton>,
+        _action_tx: Sender<DeckAction>,
+    ) -> Result<Self> {
+        Err(anyhow!(
+            "2nd physical keyboard raw-input capture is Windows-only for now; use WebSocket/QR Stream Deck on macOS/Linux"
+        ))
+    }
+
+    pub fn update_buttons(&self, _buttons: Vec<DeckButton>) {}
+
+    pub fn stop(&mut self) {}
 }
 
 #[cfg(test)]

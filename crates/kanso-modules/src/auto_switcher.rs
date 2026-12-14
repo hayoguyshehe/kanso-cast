@@ -7,11 +7,15 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use windows::core::PWSTR;
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
 };
@@ -59,6 +63,7 @@ pub fn evaluate_switch_rules(
     None
 }
 
+#[cfg(windows)]
 pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -104,6 +109,11 @@ pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
             pid,
         })
     }
+}
+
+#[cfg(not(windows))]
+pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
+    None
 }
 
 /// Zero-bloat Automatic Scene Switcher driven by Win32 foreground window/process rules.

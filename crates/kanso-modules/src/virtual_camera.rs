@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::windows::process::CommandExt;
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -8,14 +8,15 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+#[cfg(windows)]
+use core_types::hide_console_window;
+#[cfg(windows)]
 use encoder_output::find_ffmpeg;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use parking_lot::Mutex;
 
 use crate::registry::qr_matrix;
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VirtualCamStats {
@@ -28,15 +29,15 @@ pub struct VirtualCamStats {
 }
 
 /// Probes optional third-party DirectShow virtual webcam drivers installed on Windows (if any).
+#[cfg(windows)]
 pub fn probe_directshow_virtual_cams() -> Vec<String> {
     let Some(ffmpeg) = find_ffmpeg() else {
         return Vec::new();
     };
-    let Ok(out) = Command::new(ffmpeg)
-        .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"]);
+    hide_console_window(&mut cmd);
+    let Ok(out) = cmd.output() else {
         return Vec::new();
     };
     let text = String::from_utf8_lossy(&out.stderr);
@@ -60,6 +61,11 @@ pub fn probe_directshow_virtual_cams() -> Vec<String> {
         }
     }
     cams
+}
+
+#[cfg(not(windows))]
+pub fn probe_directshow_virtual_cams() -> Vec<String> {
+    Vec::new()
 }
 
 /// Zero-bloat MJPEG Virtual Camera HTTP server bound strictly to loopback (`http://127.0.0.1:PORT/video.mjpeg`).

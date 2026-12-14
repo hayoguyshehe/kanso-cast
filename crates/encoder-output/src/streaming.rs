@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,17 +9,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use core_types::{
-    InputPixelFormat, RecordingConfig, StreamCanvasTarget, StreamConfig, StreamProtocol,
-    StreamStats, StreamTarget, StreamTargetStatus, VideoEncoderKind,
+    hide_console_window, InputPixelFormat, RecordingConfig, StreamCanvasTarget, StreamConfig,
+    StreamProtocol, StreamStats, StreamTarget, StreamTargetStatus, VideoEncoderKind,
 };
 use parking_lot::Mutex;
 use tracing::{info, warn};
-use uuid::Uuid;
 
-use crate::{
-    create_outbound_named_pipe, drain_stderr, run_audio_pipe_writer, run_video_writer,
-    CREATE_NO_WINDOW,
-};
+use crate::{create_audio_pipe, drain_stderr, run_audio_pipe_writer, run_video_writer};
 
 /// Builds FFmpeg `-f tee` output specification for 1x-encode zero-fee multistream fan-out.
 pub fn build_tee_muxer_string(targets: &[StreamTarget]) -> String {
@@ -71,8 +66,7 @@ impl FfmpegStreamer {
             anyhow::bail!("No enabled streaming target with a valid ingest URL");
         }
 
-        let pipe_path = format!(r"\\.\pipe\kanso_stream_aud_{}", Uuid::new_v4().simple());
-        let pipe_handle = create_outbound_named_pipe(&pipe_path)?;
+        let (pipe_path, pipe_handle) = create_audio_pipe("stream_aud")?;
 
         let args = build_stream_ffmpeg_args(
             encoder,
@@ -86,12 +80,13 @@ impl FfmpegStreamer {
             &active,
         )?;
 
-        let mut child = Command::new(ffmpeg)
-            .args(&args)
-            .creation_flags(CREATE_NO_WINDOW)
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut cmd);
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to spawn FFmpeg streamer at {:?}", ffmpeg))?;
 
@@ -120,9 +115,10 @@ impl FfmpegStreamer {
             .spawn(move || run_video_writer(stdin, video_rx, v_sent, v_err))?;
 
         let a_err = last_error.clone();
+        let a_stopped = stopped.clone();
         let audio_thread = thread::Builder::new()
             .name("kanso-stream-audio".to_string())
-            .spawn(move || run_audio_pipe_writer(pipe_handle, audio_rx, a_err, None))?;
+            .spawn(move || run_audio_pipe_writer(pipe_handle, audio_rx, a_err, None, a_stopped))?;
 
         let s_err = last_error.clone();
         let stderr_thread = thread::Builder::new()
@@ -336,6 +332,48 @@ fn build_stream_ffmpeg_args(
                 v_bitrate,
                 "-pix_fmt".into(),
                 "yuv420p".into(),
+            ]);
+        }
+        VideoEncoderKind::VideoToolboxH264 => {
+            args.extend([
+                "-c:v".into(),
+                "h264_videotoolbox".into(),
+                "-allow_sw".into(),
+                "1".into(),
+                "-realtime".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        VideoEncoderKind::VideoToolboxHevc => {
+            args.extend([
+                "-c:v".into(),
+                "hevc_videotoolbox".into(),
+                "-allow_sw".into(),
+                "1".into(),
+                "-realtime".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        VideoEncoderKind::VaapiH264 => {
+            args.extend([
+                "-c:v".into(),
+                "h264_vaapi".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
             ]);
         }
         VideoEncoderKind::X264 => {

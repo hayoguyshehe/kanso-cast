@@ -2,7 +2,6 @@ use std::f32::consts::TAU;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,17 +12,19 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use compositor_gpu::{GpuCompositor, GpuLayerInput};
 use core_types::{
-    CanvasPreset, InputPixelFormat, LayerFilter, LayerTransform, OutputContainer, RecordingConfig,
-    StreamCanvasTarget, StreamConfig, StreamProtocol, StreamTarget, VideoEncoderKind,
+    hide_console_window, CanvasPreset, InputPixelFormat, LayerFilter, LayerTransform,
+    OutputContainer, RecordingConfig, StreamCanvasTarget, StreamConfig, StreamProtocol,
+    StreamTarget, VideoEncoderKind,
 };
 use encoder_output::{
     find_ffmpeg, find_ffprobe, FfmpegRecorder, ReplayBufferSession, StreamSupervisor,
 };
 use serde::Serialize;
-use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::Threading::GetCurrentProcess;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+#[cfg(windows)]
+use windows::Win32::System::Threading::GetCurrentProcess;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +59,7 @@ struct SoakReport {
 }
 
 fn current_rss_mb() -> f64 {
+    #[cfg(windows)]
     unsafe {
         let mut pmc = PROCESS_MEMORY_COUNTERS::default();
         pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -66,6 +68,10 @@ fn current_rss_mb() -> f64 {
         } else {
             0.0
         }
+    }
+    #[cfg(not(windows))]
+    {
+        0.0
     }
 }
 
@@ -392,7 +398,8 @@ fn main() -> Result<()> {
 
     let mut ffprobe_valid = false;
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let out = Command::new(&ffprobe)
+        let mut probe_cmd = Command::new(&ffprobe);
+        probe_cmd
             .args([
                 "-v",
                 "error",
@@ -401,9 +408,9 @@ fn main() -> Result<()> {
                 "-of",
                 "default=noprint_wrappers=1",
             ])
-            .arg(&rec_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()?;
+            .arg(&rec_path);
+        hide_console_window(&mut probe_cmd);
+        let out = probe_cmd.output()?;
         let txt = String::from_utf8_lossy(&out.stdout);
         ffprobe_valid = out.status.success() && txt.contains("h264") && txt.contains("aac");
     }

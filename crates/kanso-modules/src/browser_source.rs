@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,10 +8,9 @@ use std::time::Duration;
 
 use capture_win::media::render_text_rgba;
 use capture_win::{CapturedFrame, LatestFrameSlot};
+use core_types::hide_console_window;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,19 +191,18 @@ fn render_via_headless_browser(
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
-    let status = Command::new(bin)
-        .args([
-            "--headless",
-            "--disable-gpu",
-            "--hide-scrollbars",
-            "--no-first-run",
-            &format!("--window-size={w},{h}"),
-            &format!("--screenshot={}", tmp_png.to_string_lossy()),
-            cfg.url.trim(),
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
+    let mut cmd = Command::new(bin);
+    cmd.args([
+        "--headless",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "--no-first-run",
+        &format!("--window-size={w},{h}"),
+        &format!("--screenshot={}", tmp_png.to_string_lossy()),
+        cfg.url.trim(),
+    ]);
+    hide_console_window(&mut cmd);
+    let status = cmd.output().ok()?;
     let bytes = fs::read(&tmp_png).ok();
     let _ = fs::remove_file(&tmp_png);
     if !status.status.success() {

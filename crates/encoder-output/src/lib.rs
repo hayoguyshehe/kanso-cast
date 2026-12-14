@@ -6,7 +6,6 @@ pub use streaming::{build_tee_muxer_string, FfmpegStreamer, StreamSupervisor};
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,27 +17,37 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use chrono::Local;
 use core_types::{
-    GpuInfo, InputPixelFormat, OutputContainer, RateControlMode, RecordingConfig, RecordingStats,
-    VideoEncoderKind,
+    hide_console_window, GpuInfo, InputPixelFormat, OutputContainer, RateControlMode,
+    RecordingConfig, RecordingStats, VideoEncoderKind,
 };
 use parking_lot::Mutex;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
+
+#[cfg(windows)]
 use windows::core::{HRESULT, HSTRING};
+#[cfg(windows)]
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
 };
+#[cfg(windows)]
 use windows::Win32::Storage::FileSystem::{
     FlushFileBuffers, WriteFile, PIPE_ACCESS_OUTBOUND,
 };
-use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT};
+#[cfg(windows)]
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_WAIT,
+};
 
-pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
 const FALLBACK_FFMPEG_PATH: &str = r"C:\Users\USER\Music\ffmpeg\bin\ffmpeg.exe";
 
+#[cfg(windows)]
 pub(crate) struct SendHandle(pub(crate) HANDLE);
+#[cfg(windows)]
 unsafe impl Send for SendHandle {}
 
+#[cfg(windows)]
 impl Drop for SendHandle {
     fn drop(&mut self) {
         if !self.0.is_invalid() && self.0 != INVALID_HANDLE_VALUE {
@@ -49,7 +58,26 @@ impl Drop for SendHandle {
     }
 }
 
-/// Locates `ffmpeg.exe` across bundled zero-dependency runtime paths, `KANSO_FFMPEG_PATH`, `PATH`, or fallback.
+#[cfg(unix)]
+pub(crate) struct UnixFifoGuard {
+    path: PathBuf,
+}
+
+#[cfg(unix)]
+impl Drop for UnixFifoGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+pub(crate) enum AudioPipeEndpoint {
+    #[cfg(windows)]
+    Windows(SendHandle),
+    #[cfg(unix)]
+    Unix(UnixFifoGuard),
+}
+
+/// Locates `ffmpeg` across bundled runtime paths, `KANSO_FFMPEG_PATH`, `PATH`, Homebrew, or fallback.
 pub fn find_ffmpeg() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("KANSO_FFMPEG_PATH") {
         let p = PathBuf::from(env_path);
@@ -60,8 +88,13 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
-            for rel in ["runtime\\ffmpeg.exe", "ffmpeg.exe"] {
-                let bundled = exe_dir.join(rel);
+            let bin_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+            let candidates = [
+                exe_dir.join("runtime").join(bin_name),
+                exe_dir.join(bin_name),
+                exe_dir.join("../Resources/runtime").join(bin_name),
+            ];
+            for bundled in candidates {
                 if bundled.exists() {
                     return Some(bundled);
                 }
@@ -69,75 +102,128 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
         }
     }
 
-    if let Ok(output) = Command::new("where.exe")
-        .arg("ffmpeg")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    #[cfg(windows)]
     {
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
-                let path = PathBuf::from(first_line);
-                if path.exists() {
-                    if first_line
-                        .to_ascii_lowercase()
-                        .ends_with(r"\chocolatey\bin\ffmpeg.exe")
-                    {
-                        let real_choco = PathBuf::from(
-                            r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin\ffmpeg.exe",
-                        );
-                        if real_choco.exists() {
-                            return Some(real_choco);
+        let mut cmd = Command::new("where.exe");
+        cmd.arg("ffmpeg");
+        hide_console_window(&mut cmd);
+        if let Ok(output) = cmd.output() {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
+                    let path = PathBuf::from(first_line);
+                    if path.exists() {
+                        if first_line
+                            .to_ascii_lowercase()
+                            .ends_with(r"\chocolatey\bin\ffmpeg.exe")
+                        {
+                            let real_choco = PathBuf::from(
+                                r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin\ffmpeg.exe",
+                            );
+                            if real_choco.exists() {
+                                return Some(real_choco);
+                            }
                         }
+                        return Some(path);
                     }
-                    return Some(path);
+                }
+            }
+        }
+
+        let mut ver_cmd = Command::new("ffmpeg");
+        ver_cmd
+            .arg("-version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_console_window(&mut ver_cmd);
+        if ver_cmd.status().is_ok_and(|s| s.success()) {
+            return Some(PathBuf::from("ffmpeg"));
+        }
+
+        let fallback = PathBuf::from(FALLBACK_FFMPEG_PATH);
+        if fallback.exists() {
+            return Some(fallback);
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        for std_path in [
+            "/opt/homebrew/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+            "/usr/bin/ffmpeg",
+        ] {
+            let p = PathBuf::from(std_path);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+        if let Ok(output) = Command::new("which").arg("ffmpeg").output() {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
+                    let p = PathBuf::from(first_line);
+                    if p.exists() {
+                        return Some(p);
+                    }
                 }
             }
         }
     }
 
-    if let Ok(status) = Command::new("ffmpeg")
-        .arg("-version")
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-    {
-        if status.success() {
-            return Some(PathBuf::from("ffmpeg"));
-        }
-    }
-
-    let fallback = PathBuf::from(FALLBACK_FFMPEG_PATH);
-    if fallback.exists() {
-        return Some(fallback);
-    }
-
     None
 }
 
-/// Locates `ffprobe.exe` alongside `ffmpeg.exe` or on `PATH`.
+/// Locates `ffprobe` alongside `ffmpeg` or on `PATH`.
 pub fn find_ffprobe(ffmpeg: Option<&Path>) -> Option<PathBuf> {
+    let bin_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
     if let Some(ff) = ffmpeg {
         if let Some(parent) = ff.parent() {
-            let sibling = parent.join("ffprobe.exe");
+            let sibling = parent.join(bin_name);
             if sibling.exists() {
                 return Some(sibling);
             }
         }
     }
 
-    if let Ok(output) = Command::new("where.exe")
-        .arg("ffprobe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
+    #[cfg(windows)]
     {
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
-                let path = PathBuf::from(first_line);
-                if path.exists() {
-                    return Some(path);
+        let mut cmd = Command::new("where.exe");
+        cmd.arg("ffprobe");
+        hide_console_window(&mut cmd);
+        if let Ok(output) = cmd.output() {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
+                    let path = PathBuf::from(first_line);
+                    if path.exists() {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        for std_path in [
+            "/opt/homebrew/bin/ffprobe",
+            "/usr/local/bin/ffprobe",
+            "/usr/bin/ffprobe",
+        ] {
+            let p = PathBuf::from(std_path);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+        if let Ok(output) = Command::new("which").arg("ffprobe").output() {
+            if output.status.success() {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
+                    let p = PathBuf::from(first_line);
+                    if p.exists() {
+                        return Some(p);
+                    }
                 }
             }
         }
@@ -148,19 +234,35 @@ pub fn find_ffprobe(ffmpeg: Option<&Path>) -> Option<PathBuf> {
 
 /// Probes encoders listed by FFmpeg and runs a 0.1 s hardware smoke test on each GPU candidate.
 pub fn probe_encoders(ffmpeg: &Path) -> Vec<VideoEncoderKind> {
-    let listed = Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut list_cmd = Command::new(ffmpeg);
+    list_cmd.args(["-hide_banner", "-encoders"]);
+    hide_console_window(&mut list_cmd);
+    let listed = list_cmd
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
 
+    #[cfg(target_os = "macos")]
+    let hw_candidates = [
+        VideoEncoderKind::VideoToolboxH264,
+        VideoEncoderKind::VideoToolboxHevc,
+    ];
+    #[cfg(target_os = "linux")]
+    let hw_candidates = [
+        VideoEncoderKind::NvencH264,
+        VideoEncoderKind::NvencHevc,
+        VideoEncoderKind::VaapiH264,
+        VideoEncoderKind::QsvH264,
+    ];
+    #[cfg(windows)]
     let hw_candidates = [
         VideoEncoderKind::NvencH264,
         VideoEncoderKind::NvencHevc,
         VideoEncoderKind::AmfH264,
         VideoEncoderKind::QsvH264,
     ];
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let hw_candidates: [VideoEncoderKind; 0] = [];
 
     let mut verified = Vec::new();
     for enc in hw_candidates {
@@ -184,28 +286,27 @@ pub fn probe_encoders(ffmpeg: &Path) -> Vec<VideoEncoderKind> {
 }
 
 fn smoke_test_encoder(ffmpeg: &Path, encoder_name: &str) -> bool {
-    Command::new(ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=256x256:r=30",
-            "-t",
-            "0.1",
-            "-c:v",
-            encoder_name,
-            "-f",
-            "null",
-            "-",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=256x256:r=30",
+        "-t",
+        "0.1",
+        "-c:v",
+        encoder_name,
+        "-f",
+        "null",
+        "-",
+    ])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    hide_console_window(&mut cmd);
+    cmd.status().is_ok_and(|s| s.success())
 }
 
 /// Produces an optimal default `RecordingConfig` based on verified hardware encoders & GPU.
@@ -220,9 +321,12 @@ pub fn auto_optimize(
 
     let preferred = [
         VideoEncoderKind::NvencH264,
-        VideoEncoderKind::NvencHevc,
+        VideoEncoderKind::VideoToolboxH264,
         VideoEncoderKind::AmfH264,
         VideoEncoderKind::QsvH264,
+        VideoEncoderKind::VaapiH264,
+        VideoEncoderKind::NvencHevc,
+        VideoEncoderKind::VideoToolboxHevc,
     ]
     .into_iter()
     .find(|cand| encoders.contains(cand))
@@ -335,20 +439,21 @@ impl FfmpegRecorder {
         let mut pipe_paths = Vec::with_capacity(n_tracks);
         let mut pipe_handles = Vec::with_capacity(n_tracks);
         for t in 0..n_tracks {
-            let pipe_path = format!(r"\\.\pipe\kanso_audio_{}_t{t}", Uuid::new_v4().simple());
-            pipe_handles.push(create_outbound_named_pipe(&pipe_path)?);
+            let (pipe_path, handle) = create_audio_pipe(&format!("audio_{}", t))?;
+            pipe_handles.push(handle);
             pipe_paths.push(pipe_path);
         }
 
         let args = build_ffmpeg_args_multi(config, &pipe_paths, &output_path, pix_fmt);
         debug!("Spawning FFmpeg recorder: {:?} {:?}", ffmpeg, args);
 
-        let mut child = Command::new(ffmpeg)
-            .args(&args)
-            .creation_flags(CREATE_NO_WINDOW)
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut cmd);
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to spawn FFmpeg at {:?}", ffmpeg))?;
 
@@ -381,9 +486,12 @@ impl FfmpegRecorder {
             let (audio_tx, audio_rx) = mpsc::sync_channel::<Vec<u8>>(64);
             let a_err = last_error.clone();
             let a_paused = paused.clone();
+            let a_stopped = stopped.clone();
             let ath = thread::Builder::new()
                 .name(format!("kanso-ffmpeg-audio-t{t}"))
-                .spawn(move || run_audio_pipe_writer(pipe_handle, audio_rx, a_err, Some(a_paused)))?;
+                .spawn(move || {
+                    run_audio_pipe_writer(pipe_handle, audio_rx, a_err, Some(a_paused), a_stopped)
+                })?;
             audio_txs.push(audio_tx);
             audio_threads.push(ath);
         }
@@ -534,27 +642,49 @@ impl FfmpegRecorder {
     }
 }
 
-pub(crate) fn create_outbound_named_pipe(pipe_path: &str) -> Result<SendHandle> {
-    let wide = HSTRING::from(pipe_path);
-    let handle = unsafe {
-        CreateNamedPipeW(
-            &wide,
-            PIPE_ACCESS_OUTBOUND,
-            PIPE_TYPE_BYTE | PIPE_WAIT,
-            1,
-            1024 * 1024,
-            0,
-            0,
-            None,
-        )
-    };
-    if handle == INVALID_HANDLE_VALUE || handle.is_invalid() {
-        return Err(anyhow!(
-            "CreateNamedPipeW failed for {pipe_path}: {}",
-            windows::core::Error::from_win32()
-        ));
+pub(crate) fn create_audio_pipe(tag: &str) -> Result<(String, AudioPipeEndpoint)> {
+    let unique = Uuid::new_v4().simple();
+    #[cfg(windows)]
+    {
+        let pipe_path = format!(r"\\.\pipe\kanso_{tag}_{unique}");
+        let wide = HSTRING::from(&pipe_path);
+        let handle = unsafe {
+            CreateNamedPipeW(
+                &wide,
+                PIPE_ACCESS_OUTBOUND,
+                PIPE_TYPE_BYTE | PIPE_WAIT,
+                1,
+                1024 * 1024,
+                0,
+                0,
+                None,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE || handle.is_invalid() {
+            return Err(anyhow!(
+                "CreateNamedPipeW failed for {pipe_path}: {}",
+                windows::core::Error::from_win32()
+            ));
+        }
+        Ok((pipe_path, AudioPipeEndpoint::Windows(SendHandle(handle))))
     }
-    Ok(SendHandle(handle))
+    #[cfg(unix)]
+    {
+        let fifo_path = std::env::temp_dir().join(format!("kanso_{tag}_{unique}.fifo"));
+        let _ = fs::remove_file(&fifo_path);
+        let c_path = std::ffi::CString::new(fifo_path.to_string_lossy().as_bytes())
+            .map_err(|_| anyhow!("FIFO path contains interior NUL byte"))?;
+        let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        if rc != 0 {
+            return Err(anyhow!(
+                "mkfifo failed for {:?}: {}",
+                fifo_path,
+                std::io::Error::last_os_error()
+            ));
+        }
+        let path_str = fifo_path.to_string_lossy().into_owned();
+        Ok((path_str, AudioPipeEndpoint::Unix(UnixFifoGuard { path: fifo_path })))
+    }
 }
 
 pub fn build_ffmpeg_args_multi(
@@ -698,6 +828,48 @@ pub fn build_ffmpeg_args_multi(
             }
             args.extend(["-pix_fmt".into(), "yuv420p".into()]);
         }
+        VideoEncoderKind::VideoToolboxH264 => {
+            args.extend([
+                "-c:v".into(),
+                "h264_videotoolbox".into(),
+                "-allow_sw".into(),
+                "1".into(),
+                "-realtime".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        VideoEncoderKind::VideoToolboxHevc => {
+            args.extend([
+                "-c:v".into(),
+                "hevc_videotoolbox".into(),
+                "-allow_sw".into(),
+                "1".into(),
+                "-realtime".into(),
+                "1".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
+                "-pix_fmt".into(),
+                "yuv420p".into(),
+            ]);
+        }
+        VideoEncoderKind::VaapiH264 => {
+            args.extend([
+                "-c:v".into(),
+                "h264_vaapi".into(),
+                "-g".into(),
+                gop,
+                "-b:v".into(),
+                v_bitrate,
+            ]);
+        }
         VideoEncoderKind::X264 => {
             args.extend([
                 "-c:v".into(),
@@ -750,18 +922,19 @@ pub fn remux_mkv_to_mp4(ffmpeg: &Path, mkv_path: &Path) -> Result<PathBuf> {
         return Err(anyhow!("Recording file does not exist: {:?}", mkv_path));
     }
     let mp4_path = mkv_path.with_extension("mp4");
-    let out = Command::new(ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "warning",
-            "-y",
-            "-i",
-        ])
-        .arg(mkv_path)
-        .args(["-c", "copy", "-movflags", "+faststart"])
-        .arg(&mp4_path)
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "warning",
+        "-y",
+        "-i",
+    ])
+    .arg(mkv_path)
+    .args(["-c", "copy", "-movflags", "+faststart"])
+    .arg(&mp4_path);
+    hide_console_window(&mut cmd);
+    let out = cmd
         .output()
         .with_context(|| format!("Failed to spawn FFmpeg remux for {:?}", mkv_path))?;
 
@@ -792,48 +965,113 @@ pub(crate) fn run_video_writer(
 }
 
 pub(crate) fn run_audio_pipe_writer(
-    pipe: SendHandle,
+    pipe: AudioPipeEndpoint,
     rx: Receiver<Vec<u8>>,
     last_error: Arc<Mutex<Option<String>>>,
     paused: Option<Arc<AtomicBool>>,
+    stopped: Arc<AtomicBool>,
 ) {
-    let connected = unsafe { ConnectNamedPipe(pipe.0, None) };
-    if let Err(err) = connected {
-        if err.code() != HRESULT::from_win32(ERROR_PIPE_CONNECTED.0) {
-            let msg = format!("ConnectNamedPipe failed: {err}");
-            warn!("{msg}");
-            *last_error.lock() = Some(msg);
-            return;
-        }
-    }
-
-    while let Ok(chunk) = rx.recv() {
-        if paused.as_ref().is_some_and(|p| p.load(Ordering::Relaxed)) {
-            continue;
-        }
-        let mut offset = 0usize;
-        while offset < chunk.len() {
-            let mut written = 0u32;
-            let res = unsafe {
-                WriteFile(pipe.0, Some(&chunk[offset..]), Some(&mut written), None)
-            };
-            if let Err(err) = res {
-                let msg = format!("Audio pipe write error: {err}");
+    #[cfg(windows)]
+    {
+        let AudioPipeEndpoint::Windows(win_pipe) = pipe;
+        let _ = &stopped;
+        let connected = unsafe { ConnectNamedPipe(win_pipe.0, None) };
+        if let Err(err) = connected {
+            if err.code() != HRESULT::from_win32(ERROR_PIPE_CONNECTED.0) {
+                let msg = format!("ConnectNamedPipe failed: {err}");
                 warn!("{msg}");
                 *last_error.lock() = Some(msg);
                 return;
             }
-            if written == 0 {
-                break;
-            }
-            offset += written as usize;
         }
+
+        while let Ok(chunk) = rx.recv() {
+            if paused.as_ref().is_some_and(|p| p.load(Ordering::Relaxed)) {
+                continue;
+            }
+            let mut offset = 0usize;
+            while offset < chunk.len() {
+                let mut written = 0u32;
+                let res = unsafe {
+                    WriteFile(win_pipe.0, Some(&chunk[offset..]), Some(&mut written), None)
+                };
+                if let Err(err) = res {
+                    let msg = format!("Audio pipe write error: {err}");
+                    warn!("{msg}");
+                    *last_error.lock() = Some(msg);
+                    return;
+                }
+                if written == 0 {
+                    break;
+                }
+                offset += written as usize;
+            }
+        }
+
+        unsafe {
+            let _ = FlushFileBuffers(win_pipe.0);
+        }
+        // SendHandle drops here and calls CloseHandle, signaling EOF to FFmpeg
     }
 
-    unsafe {
-        let _ = FlushFileBuffers(pipe.0);
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::FromRawFd;
+
+        let AudioPipeEndpoint::Unix(_fifo_guard) = pipe;
+        let c_path = match std::ffi::CString::new(_fifo_guard.path.to_string_lossy().as_bytes()) {
+            Ok(c) => c,
+            Err(_) => {
+                *last_error.lock() = Some("Invalid Unix FIFO path".to_string());
+                return;
+            }
+        };
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let fd = loop {
+            let raw_fd = unsafe { libc::open(c_path.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
+            if raw_fd >= 0 {
+                break raw_fd;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::ENXIO)
+                && !stopped.load(Ordering::Relaxed)
+                && Instant::now() < deadline
+            {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            let msg = format!("Audio FIFO open failed ({:?}): {err}", _fifo_guard.path);
+            warn!("{msg}");
+            *last_error.lock() = Some(msg);
+            return;
+        };
+
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags >= 0 {
+                let _ = libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = libc::fcntl(fd, libc::F_SETNOSIGPIPE, 1);
+            }
+        }
+
+        let mut file = unsafe { fs::File::from_raw_fd(fd) };
+        while let Ok(chunk) = rx.recv() {
+            if paused.as_ref().is_some_and(|p| p.load(Ordering::Relaxed)) {
+                continue;
+            }
+            if let Err(err) = file.write_all(&chunk) {
+                let msg = format!("Audio FIFO write error: {err}");
+                warn!("{msg}");
+                *last_error.lock() = Some(msg);
+                return;
+            }
+        }
+        let _ = file.flush();
     }
-    // SendHandle drops here and calls CloseHandle, signaling EOF to FFmpeg
 }
 
 /// Masks stream keys, SRT passphrases, and token query parameters in log lines.
@@ -939,7 +1177,32 @@ pub(crate) fn drain_stderr(stderr: std::process::ChildStderr, last_error: Arc<Mu
 
 #[cfg(test)]
 mod tests {
-    use super::redact_sensitive_urls;
+    use super::{build_ffmpeg_args_multi, redact_sensitive_urls};
+    use core_types::{InputPixelFormat, RecordingConfig, VideoEncoderKind};
+    use std::path::PathBuf;
+
+    #[test]
+    fn builds_videotoolbox_and_vaapi_ffmpeg_args_cleanly() {
+        let out = PathBuf::from("out.mkv");
+        let pipes = vec!["/tmp/test_audio.fifo".to_string()];
+
+        let mut cfg_vt = RecordingConfig::default();
+        cfg_vt.encoder = VideoEncoderKind::VideoToolboxH264;
+        let vt_args = build_ffmpeg_args_multi(&cfg_vt, &pipes, &out, InputPixelFormat::Nv12);
+        assert!(vt_args.contains(&"h264_videotoolbox".to_string()));
+        assert!(vt_args.contains(&"-realtime".to_string()));
+
+        let mut cfg_vt_hevc = RecordingConfig::default();
+        cfg_vt_hevc.encoder = VideoEncoderKind::VideoToolboxHevc;
+        let vt_hevc_args =
+            build_ffmpeg_args_multi(&cfg_vt_hevc, &pipes, &out, InputPixelFormat::Nv12);
+        assert!(vt_hevc_args.contains(&"hevc_videotoolbox".to_string()));
+
+        let mut cfg_va = RecordingConfig::default();
+        cfg_va.encoder = VideoEncoderKind::VaapiH264;
+        let va_args = build_ffmpeg_args_multi(&cfg_va, &pipes, &out, InputPixelFormat::Nv12);
+        assert!(va_args.contains(&"h264_vaapi".to_string()));
+    }
 
     #[test]
     fn redacts_rtmp_and_srt_secrets_in_ffmpeg_logs() {

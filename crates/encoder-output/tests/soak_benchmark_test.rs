@@ -2,21 +2,19 @@ use std::f32::consts::TAU;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use compositor_gpu::{GpuCompositor, GpuLayerInput};
 use core_types::{
-    CanvasPreset, InputPixelFormat, LayerFilter, LayerTransform, OutputContainer, RecordingConfig,
-    StreamCanvasTarget, StreamProtocol, StreamTarget, VideoEncoderKind,
+    hide_console_window, CanvasPreset, InputPixelFormat, LayerFilter, LayerTransform,
+    OutputContainer, RecordingConfig, StreamCanvasTarget, StreamProtocol, StreamTarget,
+    VideoEncoderKind,
 };
 use encoder_output::{
     find_ffmpeg, find_ffprobe, probe_encoders, FfmpegRecorder, FfmpegStreamer, ReplayBufferSession,
 };
-
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[test]
 fn accelerated_5sec_soak_gpu_nv12_nvenc_replay_and_multistream() {
@@ -253,19 +251,18 @@ fn accelerated_5sec_soak_gpu_nv12_nvenc_replay_and_multistream() {
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
         for p in [&rec_path, &clip_path, &ts1, &ts2] {
-            let probe = Command::new(&ffprobe)
-                .args([
-                    "-v",
-                    "error",
-                    "-show_entries",
-                    "stream=codec_type,codec_name",
-                    "-of",
-                    "default=noprint_wrappers=1",
-                ])
-                .arg(p)
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-                .expect("ffprobe soak output");
+            let mut cmd = Command::new(&ffprobe);
+            cmd.args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "default=noprint_wrappers=1",
+            ])
+            .arg(p);
+            hide_console_window(&mut cmd);
+            let probe = cmd.output().expect("ffprobe soak output");
             assert!(probe.status.success());
             let txt = String::from_utf8_lossy(&probe.stdout);
             assert!(txt.contains("codec_name=h264"), "Missing h264 in {:?}", p);

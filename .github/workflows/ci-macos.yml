@@ -1,0 +1,32 @@
+name: macOS Apple Silicon CI (Phase 1 Portability)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos-arm64-portability:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+      - name: Install FFmpeg via Homebrew
+        run: |
+          brew install ffmpeg
+          FFMPEG_BIN="$(which ffmpeg)"
+          echo "KANSO_FFMPEG_PATH=${FFMPEG_BIN}" >> "$GITHUB_ENV"
+          "${FFMPEG_BIN}" -version | head -n 1
+      - name: Run unit tests across portable crates
+        run: |
+          cargo test -p core-types -p capture-win -p audio-engine -p plugin-runtime -p kanso-modules -p encoder-output -p studio-core --lib
+      - name: Run POSIX FIFO FFmpeg compatibility test
+        run: |
+          cargo test -p encoder-output --test compatibility_matrix_test -- --nocapture
+      - name: Check GUI binaries compile on Apple Silicon macOS
+        run: |
+          cargo check -p kansocast -p kansocast-classic --bins

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use core_types::HotkeyConfig;
 use parking_lot::{Mutex, RwLock};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,11 +150,17 @@ impl Drop for GlobalHotkeyListener {
     }
 }
 
+#[cfg(windows)]
 fn is_vk_down(vk: u32) -> bool {
     if vk == 0 {
         return false;
     }
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+#[cfg(not(windows))]
+fn is_vk_down(_vk: u32) -> bool {
+    false
 }
 
 /// Human label for common Windows Virtual Key codes shown in UI.

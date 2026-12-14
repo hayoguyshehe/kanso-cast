@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,13 +10,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use base64::Engine;
-use core_types::{LayerVisibility, OverlayCommand, PluginOverlayBatch};
+use core_types::{hide_console_window, LayerVisibility, OverlayCommand, PluginOverlayBatch};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tracing::{info, warn};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SUBTITLE_SAMPLE_RATE: usize = 16_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -438,29 +436,37 @@ pub fn transcribe_wav(
                     model_name
                 ));
             }
-            let whisper_bin = ["whisper-cli.exe", "main.exe"]
+            #[cfg(windows)]
+            let whisper_names = ["whisper-cli.exe", "main.exe"];
+            #[cfg(not(windows))]
+            let whisper_names = ["whisper-cli", "main"];
+            #[cfg(windows)]
+            let fallback_bin = "whisper-cli.exe";
+            #[cfg(not(windows))]
+            let fallback_bin = "whisper-cli";
+            let whisper_bin = whisper_names
                 .iter()
                 .map(|n| runtime_dir.join(n))
                 .find(|p| p.exists())
-                .unwrap_or_else(|| PathBuf::from("whisper-cli.exe"));
+                .unwrap_or_else(|| PathBuf::from(fallback_bin));
             let tmp_wav = std::env::temp_dir().join(format!("kanso_stt_{}.wav", uuid::Uuid::new_v4()));
             fs::write(&tmp_wav, wav_bytes)?;
-            let out = Command::new(&whisper_bin)
-                .args([
-                    "-m",
-                    &model_path.to_string_lossy(),
-                    "-l",
-                    lang,
-                    "-f",
-                    &tmp_wav.to_string_lossy(),
-                    "--no-timestamps",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .output();
+            let mut cmd = Command::new(&whisper_bin);
+            cmd.args([
+                "-m",
+                &model_path.to_string_lossy(),
+                "-l",
+                lang,
+                "-f",
+                &tmp_wav.to_string_lossy(),
+                "--no-timestamps",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+            hide_console_window(&mut cmd);
+            let out = cmd.output();
             let _ = fs::remove_file(&tmp_wav);
-            let out = out.map_err(|e| anyhow!("whisper-cli.exe launch error: {e}"))?;
+            let out = out.map_err(|e| anyhow!("{fallback_bin} launch error: {e}"))?;
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         }
     }

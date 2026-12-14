@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -63,7 +62,24 @@ use crate::hardening::{
 };
 use crate::updater::{check_for_updates, UpdateStatus};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+fn open_folder_in_os(dir: impl AsRef<Path>) {
+    let dir = dir.as_ref();
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("explorer");
+        cmd.arg(dir);
+        core_types::hide_console_window(&mut cmd);
+        let _ = cmd.spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(dir).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(dir).spawn();
+    }
+}
 
 /// Downscaled RGBA8 frame ready for GPU texture upload into `egui::TextureHandle`.
 #[derive(Clone)]
@@ -1665,19 +1681,13 @@ impl StudioController {
     pub fn open_output_folder(&self) {
         let dir = self.config.read().output_dir.clone();
         let _ = fs::create_dir_all(&dir);
-        let _ = Command::new("explorer")
-            .arg(&dir)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        open_folder_in_os(&dir);
     }
 
     pub fn open_plugins_folder(&self) {
         let dir = self.plugin_manager.lock().plugins_dir().to_path_buf();
         let _ = fs::create_dir_all(&dir);
-        let _ = Command::new("explorer")
-            .arg(&dir)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        open_folder_in_os(&dir);
     }
 
     // --- Plugin Manager API ---
@@ -1864,10 +1874,7 @@ impl StudioController {
     pub fn open_crashes_folder(&self) {
         let dir = crashes_dir();
         let _ = fs::create_dir_all(&dir);
-        let _ = Command::new("explorer")
-            .arg(&dir)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        open_folder_in_os(&dir);
     }
 
     pub fn update_status(&self) -> UpdateStatus {

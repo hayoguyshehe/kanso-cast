@@ -408,6 +408,7 @@ fn run_capture_thread(shared: Arc<AudioShared>) {
     let host = cpal::default_host();
     let mut streams: Vec<Stream> = Vec::new();
 
+    #[cfg(windows)]
     match host.default_output_device() {
         Some(device) => match open_capture_stream(&device, true, "desktop", shared.clone()) {
             Ok((stream, dev_name)) => {
@@ -434,6 +435,17 @@ fn run_capture_thread(shared: Arc<AudioShared>) {
             warn!("No default output audio device found for loopback capture");
             mark_channel_status(&shared, "desktop", "No output device", false);
         }
+    }
+
+    #[cfg(not(windows))]
+    {
+        info!("Desktop loopback audio deferred to Cross-Platform Phase 2 (ScreenCaptureKit / PipeWire)");
+        mark_channel_status(
+            &shared,
+            "desktop",
+            "Desktop Audio (Phase 2 ScreenCaptureKit/PipeWire)",
+            false,
+        );
     }
 
     match host.default_input_device() {

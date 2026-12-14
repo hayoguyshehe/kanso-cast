@@ -669,6 +669,20 @@ pub struct Scene {
     pub layers: Vec<SceneLayer>,
 }
 
+/// Configures a child `Command` to suppress spawning a console window on Windows (no-op on Unix).
+#[inline]
+pub fn hide_console_window(cmd: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+    }
+}
+
 /// Video encoder backend supported by KansoCast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -677,6 +691,9 @@ pub enum VideoEncoderKind {
     NvencHevc,
     AmfH264,
     QsvH264,
+    VideoToolboxH264,
+    VideoToolboxHevc,
+    VaapiH264,
     X264,
 }
 
@@ -688,6 +705,9 @@ impl VideoEncoderKind {
             VideoEncoderKind::NvencHevc => "hevc_nvenc",
             VideoEncoderKind::AmfH264 => "h264_amf",
             VideoEncoderKind::QsvH264 => "h264_qsv",
+            VideoEncoderKind::VideoToolboxH264 => "h264_videotoolbox",
+            VideoEncoderKind::VideoToolboxHevc => "hevc_videotoolbox",
+            VideoEncoderKind::VaapiH264 => "h264_vaapi",
             VideoEncoderKind::X264 => "libx264",
         }
     }
@@ -699,6 +719,9 @@ impl VideoEncoderKind {
             VideoEncoderKind::NvencHevc => "NVIDIA NVENC HEVC",
             VideoEncoderKind::AmfH264 => "AMD AMF H.264",
             VideoEncoderKind::QsvH264 => "Intel QSV H.264",
+            VideoEncoderKind::VideoToolboxH264 => "Apple VideoToolbox H.264",
+            VideoEncoderKind::VideoToolboxHevc => "Apple VideoToolbox HEVC",
+            VideoEncoderKind::VaapiH264 => "Linux VA-API H.264",
             VideoEncoderKind::X264 => "x264 (Software CPU)",
         }
     }
@@ -1988,6 +2011,15 @@ mod tests {
         assert_eq!(VideoEncoderKind::NvencHevc.ffmpeg_name(), "hevc_nvenc");
         assert_eq!(VideoEncoderKind::AmfH264.ffmpeg_name(), "h264_amf");
         assert_eq!(VideoEncoderKind::QsvH264.ffmpeg_name(), "h264_qsv");
+        assert_eq!(
+            VideoEncoderKind::VideoToolboxH264.ffmpeg_name(),
+            "h264_videotoolbox"
+        );
+        assert_eq!(
+            VideoEncoderKind::VideoToolboxHevc.ffmpeg_name(),
+            "hevc_videotoolbox"
+        );
+        assert_eq!(VideoEncoderKind::VaapiH264.ffmpeg_name(), "h264_vaapi");
         assert_eq!(VideoEncoderKind::X264.ffmpeg_name(), "libx264");
         assert_eq!(OutputContainer::Mkv.extension(), "mkv");
         assert_eq!(OutputContainer::Mp4.extension(), "mp4");

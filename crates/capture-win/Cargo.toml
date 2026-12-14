@@ -6,11 +6,13 @@ license.workspace = true
 
 [dependencies]
 core-types = { path = "../core-types" }
-windows-capture = "2"
-nokhwa = { version = "0.10", features = ["input-msmf"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 ab_glyph = "0.2"
 parking_lot.workspace = true
 arc-swap.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-capture = "2"
+nokhwa = { version = "0.10", features = ["input-msmf"] }

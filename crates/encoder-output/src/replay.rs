@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -13,16 +12,13 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use chrono::Local;
 use core_types::{
-    InputPixelFormat, OutputContainer, RecordingConfig, ReplayBufferStats, VideoEncoderKind,
+    hide_console_window, InputPixelFormat, OutputContainer, RecordingConfig, ReplayBufferStats,
+    VideoEncoderKind,
 };
 use parking_lot::Mutex;
 use tracing::{info, warn};
-use uuid::Uuid;
 
-use crate::{
-    create_outbound_named_pipe, drain_stderr, run_audio_pipe_writer, run_video_writer,
-    CREATE_NO_WINDOW,
-};
+use crate::{create_audio_pipe, drain_stderr, run_audio_pipe_writer, run_video_writer};
 
 struct ReplayChunk {
     ts: Instant,
@@ -54,8 +50,7 @@ impl ReplayBufferSession {
         pix_fmt: InputPixelFormat,
     ) -> Result<(Self, SyncSender<Vec<u8>>)> {
         let dur_clamped = duration_secs.clamp(5, 180);
-        let pipe_path = format!(r"\\.\pipe\kanso_replay_aud_{}", Uuid::new_v4().simple());
-        let pipe_handle = create_outbound_named_pipe(&pipe_path)?;
+        let (pipe_path, pipe_handle) = create_audio_pipe("replay_aud")?;
 
         let size = format!("{}x{}", config.width, config.height);
         let fps = config.fps.to_string();
@@ -130,6 +125,38 @@ impl ReplayBufferSession {
                     "yuv420p".into(),
                 ]);
             }
+            VideoEncoderKind::VideoToolboxH264 => {
+                args.extend([
+                    "-c:v".into(),
+                    "h264_videotoolbox".into(),
+                    "-allow_sw".into(),
+                    "1".into(),
+                    "-realtime".into(),
+                    "1".into(),
+                    "-g".into(),
+                    gop,
+                    "-b:v".into(),
+                    v_bitrate,
+                    "-pix_fmt".into(),
+                    "yuv420p".into(),
+                ]);
+            }
+            VideoEncoderKind::VideoToolboxHevc => {
+                args.extend([
+                    "-c:v".into(),
+                    "hevc_videotoolbox".into(),
+                    "-allow_sw".into(),
+                    "1".into(),
+                    "-realtime".into(),
+                    "1".into(),
+                    "-g".into(),
+                    gop,
+                    "-b:v".into(),
+                    v_bitrate,
+                    "-pix_fmt".into(),
+                    "yuv420p".into(),
+                ]);
+            }
             _ => {
                 args.extend([
                     "-c:v".into(),
@@ -162,12 +189,13 @@ impl ReplayBufferSession {
             "pipe:1".into(),
         ]);
 
-        let mut child = Command::new(ffmpeg)
-            .args(&args)
-            .creation_flags(CREATE_NO_WINDOW)
+        let mut cmd = Command::new(ffmpeg);
+        cmd.args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut cmd);
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to spawn Replay Buffer FFmpeg at {:?}", ffmpeg))?;
 
@@ -198,9 +226,10 @@ impl ReplayBufferSession {
             .spawn(move || run_video_writer(stdin, video_rx, frames_counter, v_err))?;
 
         let a_err = last_error.clone();
+        let a_stopped = stopped.clone();
         let audio_thread = thread::Builder::new()
             .name("kanso-replay-audio".to_string())
-            .spawn(move || run_audio_pipe_writer(pipe_handle, audio_rx, a_err, None))?;
+            .spawn(move || run_audio_pipe_writer(pipe_handle, audio_rx, a_err, None, a_stopped))?;
 
         let r_ring = ring.clone();
         let r_bytes = buffered_bytes.clone();
@@ -315,12 +344,14 @@ impl ReplayBufferSession {
         }
         args.push(path.to_string_lossy().into_owned());
 
-        let mut remux = Command::new(ffmpeg)
+        let mut remux_cmd = Command::new(ffmpeg);
+        remux_cmd
             .args(&args)
-            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        hide_console_window(&mut remux_cmd);
+        let mut remux = remux_cmd
             .spawn()
             .context("Failed to spawn replay remux FFmpeg")?;
 

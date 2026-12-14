@@ -1,6 +1,5 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -10,6 +9,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use capture_win::{CapturedFrame, LatestFrameSlot};
+use core_types::hide_console_window;
 use encoder_output::find_ffmpeg;
 use serde::{Deserialize, Serialize};
 use tungstenite::Message;
@@ -17,7 +17,6 @@ use tungstenite::Message;
 use crate::net_auth::{authorize_or_401, new_pair_token};
 use crate::registry::{detect_local_lan_ip, qr_matrix};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const MAX_GUEST_SLOTS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,12 +35,12 @@ pub struct GuestSlotStatus {
 }
 
 /// Safely probes Windows Registry `HKLM\SOFTWARE\ASIO` for installed low-latency ASIO audio interfaces.
+#[cfg(windows)]
 pub fn probe_asio_drivers() -> Vec<AsioDriverInfo> {
-    let Ok(out) = Command::new("reg")
-        .args(["query", r"HKLM\SOFTWARE\ASIO"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
+    let mut cmd = Command::new("reg");
+    cmd.args(["query", r"HKLM\SOFTWARE\ASIO"]);
+    hide_console_window(&mut cmd);
+    let Ok(out) = cmd.output() else {
         return Vec::new();
     };
     if !out.status.success() {
@@ -61,6 +60,11 @@ pub fn probe_asio_drivers() -> Vec<AsioDriverInfo> {
         }
     }
     drivers
+}
+
+#[cfg(not(windows))]
+pub fn probe_asio_drivers() -> Vec<AsioDriverInfo> {
+    Vec::new()
 }
 
 /// Zero-bloat Multi-Guest Remote Collab Room (up to 4 co-host browser/SRT camera slots) + ASIO Prober.
@@ -202,27 +206,27 @@ impl GuestCollabService {
         let handle = thread::Builder::new()
             .name("kanso-guest-srt".to_string())
             .spawn(move || {
-                let mut child: Child = match Command::new(&ffmpeg)
-                    .args([
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-i",
-                        &trimmed,
-                        "-vf",
-                        &format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"),
-                        "-f",
-                        "rawvideo",
-                        "-pix_fmt",
-                        "rgba",
-                        "-r",
-                        "30",
-                        "pipe:1",
-                    ])
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn()
+                let mut cmd = Command::new(&ffmpeg);
+                cmd.args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    &trimmed,
+                    "-vf",
+                    &format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"),
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgba",
+                    "-r",
+                    "30",
+                    "pipe:1",
+                ])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+                hide_console_window(&mut cmd);
+                let mut child: Child = match cmd.spawn()
                 {
                     Ok(c) => c,
                     Err(_) => return,
