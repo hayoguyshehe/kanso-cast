@@ -35,6 +35,7 @@ jobs:
           echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
           $realFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
           if ($realFfmpeg) {
+            & $realFfmpeg -version | Select-Object -First 1
             echo "KANSO_FFMPEG_PATH=$realFfmpeg" >> $env:GITHUB_ENV
             echo (Split-Path -Parent $realFfmpeg) >> $env:GITHUB_PATH
           }

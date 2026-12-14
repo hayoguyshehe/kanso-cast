@@ -122,6 +122,12 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
     let Some(ffmpeg) = find_ffmpeg() else {
         return;
     };
+    // Pre-warm FFmpeg binary (avoids Windows Defender first-launch cold-start delay on fresh VMs).
+    let probed = encoder_output::probe_encoders(&ffmpeg);
+    assert!(
+        probed.contains(&VideoEncoderKind::X264),
+        "Expected libx264 in probed encoders: {probed:?}"
+    );
     let tmp =
         std::env::temp_dir().join(format!("kanso_x264_test_{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&tmp).unwrap();
