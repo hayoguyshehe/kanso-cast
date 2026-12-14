@@ -1449,7 +1449,7 @@ mod tests {
             if let Ok((stream, _)) = ws_listener.accept() {
                 if let Ok(mut ws) = tungstenite::accept(stream) {
                     let _ = ws.send(tungstenite::Message::Text("HELLO_WS".into()));
-                    thread::sleep(Duration::from_millis(200));
+                    thread::sleep(Duration::from_millis(500));
                 }
             }
         });
@@ -1496,16 +1496,23 @@ mod tests {
         mgr.respond_permission("test.net", &prompts[0].permission, true);
         assert!(mgr.pending_permissions().is_empty());
         mgr.dispatch_action("test.net", "fetch", "", &ctx);
-        thread::sleep(Duration::from_millis(120));
-        mgr.dispatch_action("test.net", "poll_http", "", &ctx);
-        let ui_after = mgr.render_plugin_ui("test.net", &ctx);
-        let http_val = ui_after
-            .iter()
-            .find_map(|item| match item {
-                PluginUiItem::KeyValue { key, value } if key == "http" => Some(value.as_str()),
-                _ => None,
-            })
-            .unwrap_or("");
+        let mut http_val = String::new();
+        let mut ui_after = Vec::new();
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(25));
+            mgr.dispatch_action("test.net", "poll_http", "", &ctx);
+            ui_after = mgr.render_plugin_ui("test.net", &ctx);
+            http_val = ui_after
+                .iter()
+                .find_map(|item| match item {
+                    PluginUiItem::KeyValue { key, value } if key == "http" => Some(value.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            if http_val == "OK:{\"ok\":true}" {
+                break;
+            }
+        }
         assert_eq!(
             http_val, "OK:{\"ok\":true}",
             "Expected HTTP body after permission grant, got {:?}",
@@ -1518,10 +1525,17 @@ mod tests {
         assert_eq!(ws_prompts.len(), 1);
         mgr.respond_permission("test.net", &ws_prompts[0].permission, true);
         mgr.dispatch_action("test.net", "ws", "", &ctx);
-        thread::sleep(Duration::from_millis(180));
-        mgr.dispatch_action("test.net", "poll_ws", "", &ctx);
-        let ui_ws = mgr.render_plugin_ui("test.net", &ctx);
-        let ws_str = format!("{ui_ws:?}");
+        let mut ui_ws = Vec::new();
+        let mut ws_str = String::new();
+        for _ in 0..60 {
+            thread::sleep(Duration::from_millis(25));
+            mgr.dispatch_action("test.net", "poll_ws", "", &ctx);
+            ui_ws = mgr.render_plugin_ui("test.net", &ctx);
+            ws_str = format!("{ui_ws:?}");
+            if !ws_str.contains("KeyValue { key: \"ws_len\", value: \"0\" }") {
+                break;
+            }
+        }
         assert!(
             !ws_str.contains("KeyValue { key: \"ws_len\", value: \"0\" }"),
             "Expected WebSocket message queued, got {:?}",

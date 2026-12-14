@@ -15,6 +15,7 @@ struct WsConnection {
     outbound: Sender<String>,
     inbound: Arc<Mutex<VecDeque<String>>>,
     stop: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
 }
 
 /// Non-blocking HTTP + WebSocket bridge callable by plugins under explicit permission control.
@@ -111,18 +112,34 @@ impl PluginNetBridge {
             return err;
         }
         let key = (plugin_id.to_string(), conn_id.to_string());
-        if self.websockets.lock().contains_key(&key) {
-            return "CONNECTED".to_string();
+        {
+            let mut map = self.websockets.lock();
+            if let Some(conn) = map.get(&key) {
+                if !conn.closed.load(Ordering::Acquire) {
+                    return "CONNECTED".to_string();
+                }
+            }
+            map.remove(&key);
         }
 
         let (tx, rx) = mpsc::channel::<String>();
         let inbound = Arc::new(Mutex::new(VecDeque::with_capacity(64)));
         let stop = Arc::new(AtomicBool::new(false));
+        let closed = Arc::new(AtomicBool::new(false));
         let in_clone = inbound.clone();
         let stop_clone = stop.clone();
+        let closed_clone = closed.clone();
         let url_owned = url.to_string();
-        let ws_map = self.websockets.clone();
-        let map_key = key.clone();
+
+        self.websockets.lock().insert(
+            key,
+            WsConnection {
+                outbound: tx,
+                inbound,
+                stop,
+                closed,
+            },
+        );
 
         let _ = thread::Builder::new()
             .name("kanso-plugin-ws".to_string())
@@ -131,7 +148,7 @@ impl PluginNetBridge {
                     in_clone
                         .lock()
                         .push_back(format!("ERR:Failed to connect to {url_owned}"));
-                    ws_map.lock().remove(&map_key);
+                    closed_clone.store(true, Ordering::Release);
                     return;
                 };
 
@@ -183,17 +200,9 @@ impl PluginNetBridge {
                 }
 
                 let _ = socket.close(None);
-                ws_map.lock().remove(&map_key);
+                closed_clone.store(true, Ordering::Release);
             });
 
-        self.websockets.lock().insert(
-            key,
-            WsConnection {
-                outbound: tx,
-                inbound,
-                stop,
-            },
-        );
         "CONNECTING".to_string()
     }
 
@@ -203,20 +212,22 @@ impl PluginNetBridge {
             .lock()
             .get(&(plugin_id.to_string(), conn_id.to_string()))
         {
-            conn.outbound.send(text.to_string()).is_ok()
-        } else {
-            false
+            if !conn.closed.load(Ordering::Acquire) {
+                return conn.outbound.send(text.to_string()).is_ok();
+            }
         }
+        false
     }
 
     pub fn ws_poll(&self, plugin_id: &str, conn_id: &str) -> Vec<String> {
-        if let Some(conn) = self
-            .websockets
-            .lock()
-            .get(&(plugin_id.to_string(), conn_id.to_string()))
-        {
-            let mut q = conn.inbound.lock();
-            return q.drain(..).collect();
+        let key = (plugin_id.to_string(), conn_id.to_string());
+        let mut map = self.websockets.lock();
+        if let Some(conn) = map.get(&key) {
+            let msgs: Vec<String> = conn.inbound.lock().drain(..).collect();
+            if conn.closed.load(Ordering::Acquire) {
+                map.remove(&key);
+            }
+            return msgs;
         }
         Vec::new()
     }
