@@ -140,10 +140,10 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
     let (rec, aud_tx) = FfmpegRecorder::start_with_format(&ffmpeg, &cfg, Some("x264"), InputPixelFormat::Rgba)
         .expect("start x264 fallback recorder");
     let out_path = rec.output_path().to_path_buf();
-    std::thread::sleep(Duration::from_millis(60));
+    std::thread::sleep(Duration::from_millis(120));
     let frame = vec![90u8, 120, 200, 255].repeat(320 * 180);
     let mut sample_idx = 0usize;
-    for f in 0..18 {
+    for _f in 0..18 {
         rec.push_video_frame(frame.clone());
         for _ in 0..3 {
             let mut pcm = Vec::with_capacity(960 * 4);
@@ -155,13 +155,15 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
             }
             let _ = aud_tx.send(pcm);
         }
-        if f % 2 == 0 {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        std::thread::sleep(Duration::from_millis(33));
     }
     drop(aud_tx);
+    std::thread::sleep(Duration::from_millis(100));
     let stats = rec.stop(18).expect("stop x264 fallback");
-    assert!(stats.frames_encoded >= 10 && stats.output_bytes > 1_000);
+    assert!(
+        stats.frames_encoded >= 10 && stats.output_bytes > 1_000,
+        "x264 fallback failed: stats={stats:?}, ffmpeg={ffmpeg:?}"
+    );
 
     if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
         let probe = Command::new(&ffprobe)

@@ -14,7 +14,13 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Install FFmpeg (CPU fallback test)
-        run: choco install ffmpeg -y --no-progress
+        run: |
+          choco install ffmpeg -y --no-progress
+          $realFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if ($realFfmpeg) {
+            echo "KANSO_FFMPEG_PATH=$realFfmpeg" >> $env:GITHUB_ENV
+            echo (Split-Path -Parent $realFfmpeg) >> $env:GITHUB_PATH
+          }
       - name: Run core & modular Pure Rust test suites
         run: |
           cargo test -p core-types -p capture-win -p audio-engine -p plugin-runtime -p kanso-modules --lib

@@ -31,8 +31,13 @@ jobs:
 
       - name: Install FFmpeg & NSIS
         run: |
-          choco install ffmpeg nsis -y
+          choco install ffmpeg nsis -y --no-progress
           echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+          $realFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if ($realFfmpeg) {
+            echo "KANSO_FFMPEG_PATH=$realFfmpeg" >> $env:GITHUB_ENV
+            echo (Split-Path -Parent $realFfmpeg) >> $env:GITHUB_PATH
+          }
 
       - name: Run Full Pure Rust Workspace Tests
         run: cargo test --workspace --manifest-path Cargo.toml -- --test-threads=1

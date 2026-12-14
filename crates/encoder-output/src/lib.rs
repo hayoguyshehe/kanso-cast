@@ -79,6 +79,17 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
             if let Some(first_line) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
                 let path = PathBuf::from(first_line);
                 if path.exists() {
+                    if first_line
+                        .to_ascii_lowercase()
+                        .ends_with(r"\chocolatey\bin\ffmpeg.exe")
+                    {
+                        let real_choco = PathBuf::from(
+                            r"C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin\ffmpeg.exe",
+                        );
+                        if real_choco.exists() {
+                            return Some(real_choco);
+                        }
+                    }
                     return Some(path);
                 }
             }
