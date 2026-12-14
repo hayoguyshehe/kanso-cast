@@ -9,6 +9,8 @@ core-types = { path = "../core-types" }
 wgpu = "24"
 pollster = "0.4"
 bytemuck.workspace = true
+fast_image_resize.workspace = true
+yuv.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 anyhow.workspace = true
 tracing.workspace = true

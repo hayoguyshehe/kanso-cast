@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
+use arc_swap::ArcSwapOption;
 use core_types::CaptureTargetKind;
-use parking_lot::Mutex;
 use tracing::{debug, info, warn};
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
@@ -36,11 +36,11 @@ pub struct CapturedFrame {
     pub seq: u64,
 }
 
-/// Thread-safe slot holding the most recent captured frame.
+/// Thread-safe wait-free slot holding the most recent captured frame.
 /// Decouples event-driven WGC callbacks from constant-frame-rate encoding.
 #[derive(Clone, Default)]
 pub struct LatestFrameSlot {
-    latest: Arc<Mutex<Option<Arc<CapturedFrame>>>>,
+    latest: Arc<ArcSwapOption<CapturedFrame>>,
     frames_captured: Arc<AtomicU64>,
 }
 
@@ -52,11 +52,11 @@ impl LatestFrameSlot {
     pub fn store(&self, mut frame: CapturedFrame) {
         let seq = self.frames_captured.fetch_add(1, Ordering::Relaxed) + 1;
         frame.seq = seq;
-        *self.latest.lock() = Some(Arc::new(frame));
+        self.latest.store(Some(Arc::new(frame)));
     }
 
     pub fn latest(&self) -> Option<Arc<CapturedFrame>> {
-        self.latest.lock().clone()
+        self.latest.load_full()
     }
 
     pub fn frames_captured(&self) -> u64 {
@@ -64,7 +64,7 @@ impl LatestFrameSlot {
     }
 
     pub fn clear(&self) {
-        *self.latest.lock() = None;
+        self.latest.store(None);
     }
 }
 
@@ -312,6 +312,40 @@ mod tests {
         assert_eq!(slot.frames_captured(), 1);
         slot.clear();
         assert!(slot.latest().is_none());
+    }
+
+    #[test]
+    fn frame_slot_wait_free_concurrent_reads_and_writes() {
+        let slot = LatestFrameSlot::new();
+        let writer_slot = slot.clone();
+        let reader_slot = slot.clone();
+
+        let writer = std::thread::spawn(move || {
+            for i in 1..=200u64 {
+                writer_slot.store(CapturedFrame {
+                    width: 4,
+                    height: 4,
+                    rgba: vec![(i % 255) as u8; 64],
+                    seq: 0,
+                });
+            }
+        });
+
+        let reader = std::thread::spawn(move || {
+            let mut last_seq = 0u64;
+            for _ in 0..400 {
+                if let Some(frame) = reader_slot.latest() {
+                    assert!(frame.seq >= last_seq);
+                    last_seq = frame.seq;
+                }
+                std::thread::yield_now();
+            }
+        });
+
+        writer.join().expect("writer join");
+        reader.join().expect("reader join");
+        assert_eq!(slot.frames_captured(), 200);
+        assert_eq!(slot.latest().expect("final frame").seq, 200);
     }
 
     #[test]

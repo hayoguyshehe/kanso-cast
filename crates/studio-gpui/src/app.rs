@@ -206,7 +206,10 @@ impl KansoCastApp {
         app
     }
 
-    fn rgba_frame_to_render_image(frame: &PreviewFrameBuffer) -> Option<Arc<RenderImage>> {
+    #[inline]
+    pub(crate) fn rgba_frame_to_render_image(
+        frame: &PreviewFrameBuffer,
+    ) -> Option<Arc<RenderImage>> {
         let mut bgra = frame.rgba.clone();
         for pixel in bgra.chunks_exact_mut(4) {
             pixel.swap(0, 2);

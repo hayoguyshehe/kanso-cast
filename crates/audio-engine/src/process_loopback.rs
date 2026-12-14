@@ -27,7 +27,11 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Variant::VT_BLOB;
 use windows_core::{implement, Interface, IUnknown, HRESULT, PROPVARIANT};
 
-use crate::{normalize_to_stereo_48k, AudioShared, TARGET_CHANNELS, TARGET_SAMPLE_RATE};
+use crate::{
+    normalize_to_stereo_48k, take_channel_producer, AudioShared, TARGET_CHANNELS,
+    TARGET_SAMPLE_RATE,
+};
+use ringbuf::traits::Producer;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 
@@ -258,6 +262,8 @@ unsafe fn run_process_loopback_inner(
 
     let mut scratch = Vec::<f32>::with_capacity(4096);
     let mut normalized = Vec::<f32>::with_capacity(4096);
+    let mut ring_prod = take_channel_producer(&shared, channel_id)
+        .ok_or_else(|| anyhow!("Missing ring producer for process channel '{channel_id}'"))?;
 
     while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(8));
@@ -288,10 +294,7 @@ unsafe fn run_process_loopback_inner(
                 }
                 normalize_to_stereo_48k(&scratch, TARGET_CHANNELS, TARGET_SAMPLE_RATE, &mut normalized);
                 if !normalized.is_empty() {
-                    let mut channels = shared.channels.lock();
-                    if let Some(ch) = channels.iter_mut().find(|c| c.id == channel_id) {
-                        ch.push_interleaved_stereo(&normalized);
-                    }
+                    let _ = ring_prod.push_slice(&normalized);
                 }
             }
 

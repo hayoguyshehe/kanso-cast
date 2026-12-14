@@ -6,7 +6,7 @@ pub use dsp::{apply_audio_enhance_preset, estimate_noise_floor_db, ChannelDspPro
 pub use hotkeys::{vk_label, GlobalHotkeyListener, HotkeyEvent};
 pub use process_loopback::list_audio_processes;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::SyncSender;
@@ -22,6 +22,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Data, Device, SampleFormat, Stream, StreamConfig};
 use parking_lot::Mutex;
 use process_loopback::ProcessLoopbackHandle;
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tracing::{debug, info, warn};
 
 /// Output audio format expected by KansoCast's FFmpeg audio pipes (`f32le`).
@@ -67,11 +69,13 @@ struct ChannelBuffer {
     dsp: ChannelDspProcessor,
     vad_speech_prob: f32,
     gain_reduction_db: f32,
-    ring: VecDeque<f32>,
+    ring_prod: Option<HeapProd<f32>>,
+    ring_cons: HeapCons<f32>,
 }
 
 impl ChannelBuffer {
     fn new(id: &str, label: &str, source_kind: AudioSourceKind) -> Self {
+        let (prod, cons) = HeapRb::<f32>::new(MAX_RING_SAMPLES).split();
         Self {
             id: id.to_string(),
             label: label.to_string(),
@@ -86,16 +90,8 @@ impl ChannelBuffer {
             dsp: ChannelDspProcessor::new(),
             vad_speech_prob: 0.0,
             gain_reduction_db: 0.0,
-            ring: VecDeque::with_capacity(MAX_RING_SAMPLES),
-        }
-    }
-
-    fn push_interleaved_stereo(&mut self, samples: &[f32]) {
-        for &s in samples {
-            if self.ring.len() >= MAX_RING_SAMPLES {
-                self.ring.pop_front();
-            }
-            self.ring.push_back(s);
+            ring_prod: Some(prod),
+            ring_cons: cons,
         }
     }
 
@@ -127,7 +123,7 @@ pub(crate) struct AudioShared {
     master_lufs_x100: AtomicI32,
     mic_pre_mute_peak_x100: AtomicI32,
     privacy_mute: AtomicBool,
-    monitor_ring: Arc<Mutex<VecDeque<f32>>>,
+    monitor_prod: Mutex<Option<HeapProd<f32>>>,
     monitor_requested: AtomicBool,
     ptt_configured: AtomicBool,
     ptt_held: AtomicBool,
@@ -161,7 +157,7 @@ impl AudioEngine {
             master_lufs_x100: AtomicI32::new(-6000),
             mic_pre_mute_peak_x100: AtomicI32::new(-6000),
             privacy_mute: AtomicBool::new(false),
-            monitor_ring: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_RING_SAMPLES))),
+            monitor_prod: Mutex::new(None),
             monitor_requested: AtomicBool::new(false),
             ptt_configured: AtomicBool::new(false),
             ptt_held: AtomicBool::new(false),
@@ -488,7 +484,9 @@ fn run_monitor_thread(shared: Arc<AudioShared>) {
                     let out_channels = supported.channels() as usize;
                     let sample_format = supported.sample_format();
                     let config: StreamConfig = supported.into();
-                    let ring_ref = shared.monitor_ring.clone();
+                    let (prod, mut cons) = HeapRb::<f32>::new(MAX_RING_SAMPLES).split();
+                    *shared.monitor_prod.lock() = Some(prod);
+                    let mut mon_tmp = vec![0.0f32; 4096];
 
                     if let Ok(stream) = device.build_output_stream_raw(
                         config,
@@ -496,14 +494,27 @@ fn run_monitor_thread(shared: Arc<AudioShared>) {
                         move |data: &mut Data, _| {
                             if sample_format == SampleFormat::F32 {
                                 if let Some(out_slice) = data.as_slice_mut::<f32>() {
-                                    let frames = out_slice.len() / out_channels.max(1);
-                                    let mut q = ring_ref.lock();
-                                    for f in 0..frames {
-                                        let l = q.pop_front().unwrap_or(0.0);
-                                        let r = q.pop_front().unwrap_or(l);
-                                        for c in 0..out_channels {
-                                            out_slice[f * out_channels + c] =
-                                                if c == 0 { l } else { r };
+                                    let ch_count = out_channels.max(1);
+                                    let frames = out_slice.len() / ch_count;
+                                    let stereo_needed = frames * TARGET_CHANNELS;
+                                    if mon_tmp.len() < stereo_needed {
+                                        mon_tmp.resize(stereo_needed, 0.0);
+                                    }
+                                    let popped = cons.pop_slice(&mut mon_tmp[..stereo_needed]);
+                                    if popped < stereo_needed {
+                                        mon_tmp[popped..stereo_needed].fill(0.0);
+                                    }
+                                    if ch_count == TARGET_CHANNELS {
+                                        out_slice[..stereo_needed]
+                                            .copy_from_slice(&mon_tmp[..stereo_needed]);
+                                    } else {
+                                        for f in 0..frames {
+                                            let l = mon_tmp[f * 2];
+                                            let r = mon_tmp[f * 2 + 1];
+                                            for c in 0..ch_count {
+                                                out_slice[f * ch_count + c] =
+                                                    if c == 0 { l } else { r };
+                                            }
                                         }
                                     }
                                 }
@@ -517,18 +528,31 @@ fn run_monitor_thread(shared: Arc<AudioShared>) {
                         if stream.play().is_ok() {
                             info!("WASAPI Audio Monitoring output enabled");
                             active_stream = Some(stream);
+                        } else {
+                            *shared.monitor_prod.lock() = None;
                         }
+                    } else {
+                        *shared.monitor_prod.lock() = None;
                     }
                 }
             }
         } else if !want_monitor && active_stream.is_some() {
             active_stream.take();
-            shared.monitor_ring.lock().clear();
+            *shared.monitor_prod.lock() = None;
         }
         thread::sleep(Duration::from_millis(60));
     }
 
     drop(active_stream);
+    *shared.monitor_prod.lock() = None;
+}
+
+pub(crate) fn take_channel_producer(shared: &AudioShared, id: &str) -> Option<HeapProd<f32>> {
+    let mut channels = shared.channels.lock();
+    channels
+        .iter_mut()
+        .find(|c| c.id == id)
+        .and_then(|ch| ch.ring_prod.take())
 }
 
 pub(crate) fn mark_channel_status(
@@ -568,6 +592,8 @@ fn open_capture_stream(
 
     let mut scratch = Vec::with_capacity(4096);
     let mut resampled = Vec::with_capacity(4096);
+    let mut ring_prod = take_channel_producer(&shared, channel_id)
+        .ok_or_else(|| anyhow::anyhow!("Missing ring producer for channel '{channel_id}'"))?;
 
     let stream = device.build_input_stream_raw(
         config,
@@ -576,10 +602,7 @@ fn open_capture_stream(
             decode_to_f32(data, &mut scratch);
             normalize_to_stereo_48k(&scratch, src_channels, src_rate, &mut resampled);
             if !resampled.is_empty() {
-                let mut channels = shared.channels.lock();
-                if let Some(ch) = channels.iter_mut().find(|c| c.id == channel_id) {
-                    ch.push_interleaved_stereo(&resampled);
-                }
+                let _ = ring_prod.push_slice(&resampled);
             }
         },
         move |err| {
@@ -592,6 +615,7 @@ fn open_capture_stream(
 }
 
 fn run_mixer_thread(shared: Arc<AudioShared>) {
+    let mixer_sleeper = spin_sleep::SpinSleeper::default();
     let tick = Duration::from_millis(MIX_INTERVAL_MS);
     let mut next_deadline = Instant::now() + tick;
 
@@ -643,8 +667,13 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
             let want_tap = shared.subtitle_tap.lock().is_some();
 
             for ch in channels.iter_mut() {
-                for dst in ch_chunk.iter_mut() {
-                    *dst = ch.ring.pop_front().unwrap_or(0.0);
+                let occ = ch.ring_cons.occupied_len();
+                if occ > CHUNK_SAMPLES * 8 {
+                    ch.ring_cons.skip(occ - CHUNK_SAMPLES * 2);
+                }
+                let read = ch.ring_cons.pop_slice(&mut ch_chunk);
+                if read < ch_chunk.len() {
+                    ch_chunk[read..].fill(0.0);
                 }
 
                 // Apply per-channel broadcast DSP chain (Sync Offset -> RNNoise -> Gate -> EQ -> Compressor -> DeEsser/Pitch -> Limiter)
@@ -792,12 +821,11 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
             .store((master_lufs * 100.0).round() as i32, Ordering::Relaxed);
 
         if any_monitor {
-            let mut q = shared.monitor_ring.lock();
-            for &s in &monitor_mix {
-                if q.len() >= MAX_RING_SAMPLES {
-                    q.pop_front();
-                }
-                q.push_back(soft_clip(s));
+            for s in &mut monitor_mix {
+                *s = soft_clip(*s);
+            }
+            if let Some(ref mut prod) = *shared.monitor_prod.lock() {
+                let _ = prod.push_slice(&monitor_mix);
             }
         }
 
@@ -826,7 +854,7 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
 
         let now = Instant::now();
         if next_deadline > now {
-            thread::sleep(next_deadline - now);
+            mixer_sleeper.sleep(next_deadline - now);
         } else if now.duration_since(next_deadline) > Duration::from_millis(60) {
             next_deadline = now;
         }
@@ -1052,5 +1080,26 @@ mod tests {
             (lufs - (-14.0)).abs() < 0.25,
             "Expected LUFS around -14.0, got {lufs}"
         );
+    }
+
+    #[test]
+    fn lock_free_ringbuf_bulk_push_pop_and_underflow_zero_fill() {
+        let mut ch = ChannelBuffer::new("test", "Test", AudioSourceKind::Microphone);
+        let mut prod = ch.ring_prod.take().expect("ring producer");
+
+        let input: Vec<f32> = (0..480).map(|i| (i as f32) * 0.001).collect();
+        let pushed = prod.push_slice(&input);
+        assert_eq!(pushed, 480);
+        assert_eq!(ch.ring_cons.occupied_len(), 480);
+
+        let mut chunk = vec![9.0f32; CHUNK_SAMPLES];
+        let popped = ch.ring_cons.pop_slice(&mut chunk);
+        assert_eq!(popped, 480);
+        if popped < chunk.len() {
+            chunk[popped..].fill(0.0);
+        }
+        assert!((chunk[479] - 0.479).abs() < 1e-6);
+        assert_eq!(chunk[480], 0.0);
+        assert_eq!(chunk[CHUNK_SAMPLES - 1], 0.0);
     }
 }

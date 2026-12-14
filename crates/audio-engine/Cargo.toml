@@ -21,5 +21,7 @@ windows = { version = "0.58", features = [
 ] }
 windows-core = "0.58"
 parking_lot.workspace = true
+ringbuf.workspace = true
+spin_sleep.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

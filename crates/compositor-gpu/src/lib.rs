@@ -4,9 +4,12 @@ pub use gpu::{blend_transition_frames, GpuCompositor, GpuLayerInput};
 
 use anyhow::Result;
 use core_types::{GpuInfo, LayerTransform, LayerVisibility, OverlayCommand, PluginOverlayBatch};
+use fast_image_resize::images::{Image, ImageRef};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
-use tracing::info;
+use std::cell::RefCell;
+use tracing::{info, warn};
 
 /// Scaling behavior when source dimensions differ from target canvas dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +86,25 @@ pub fn interpolate_layer_transform(
     }
 }
 
-/// Reusable RGBA8 canvas compositor.
-/// Ready to be swapped to a full `wgpu` multi-layer render pass in Phase 2.
-#[derive(Default)]
+thread_local! {
+    static DOWNSCALE_RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+}
+
+/// Reusable RGBA8 canvas compositor powered by SIMD scaling (`fast_image_resize`).
 pub struct SoftwareCompositor {
     buffer: Vec<u8>,
+    scaled_scratch: Vec<u8>,
+    resizer: Resizer,
+}
+
+impl Default for SoftwareCompositor {
+    fn default() -> Self {
+        Self {
+            buffer: Vec::new(),
+            scaled_scratch: Vec::new(),
+            resizer: Resizer::new(),
+        }
+    }
 }
 
 impl SoftwareCompositor {
@@ -167,25 +184,65 @@ impl SoftwareCompositor {
                         let off_x = (out_w - render_w) / 2;
                         let off_y = (out_h - render_h) / 2;
 
-                        let x_lut: Vec<usize> = (0..render_w)
-                            .map(|dx| {
-                                (((dx as u64) * (src_w as u64)) / (render_w as u64))
-                                    .min((src_w - 1) as u64) as usize
-                            })
-                            .collect();
+                        let scaled_needed = (render_w as usize) * (render_h as usize) * 4;
+                        if self.scaled_scratch.len() < scaled_needed {
+                            self.scaled_scratch.resize(scaled_needed, 0);
+                        }
 
-                        for dy in 0..render_h {
-                            let sy = (((dy as u64) * (src_h as u64)) / (render_h as u64))
-                                .min((src_h - 1) as u64) as usize;
-                            let src_row_off = sy * (src_w as usize) * 4;
-                            let dst_row_off =
-                                (((off_y + dy) as usize) * (out_w as usize) + (off_x as usize))
+                        let opts = ResizeOptions::new()
+                            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+                            .use_alpha(false);
+                        let simd_ok = ImageRef::new(
+                            src_w,
+                            src_h,
+                            &pixels[..src_needed],
+                            PixelType::U8x4,
+                        )
+                        .ok()
+                        .zip(
+                            Image::from_slice_u8(
+                                render_w,
+                                render_h,
+                                &mut self.scaled_scratch[..scaled_needed],
+                                PixelType::U8x4,
+                            )
+                            .ok(),
+                        )
+                        .is_some_and(|(src_img, mut dst_img)| {
+                            self.resizer.resize(&src_img, &mut dst_img, &opts).is_ok()
+                        });
+
+                        if simd_ok {
+                            let row_bytes = (render_w as usize) * 4;
+                            for dy in 0..render_h {
+                                let src_off = (dy as usize) * row_bytes;
+                                let dst_off = (((off_y + dy) as usize) * (out_w as usize)
+                                    + (off_x as usize))
+                                    * 4;
+                                self.buffer[dst_off..dst_off + row_bytes]
+                                    .copy_from_slice(&self.scaled_scratch[src_off..src_off + row_bytes]);
+                            }
+                        } else {
+                            let x_lut: Vec<usize> = (0..render_w)
+                                .map(|dx| {
+                                    (((dx as u64) * (src_w as u64)) / (render_w as u64))
+                                        .min((src_w - 1) as u64) as usize
+                                })
+                                .collect();
+
+                            for dy in 0..render_h {
+                                let sy = (((dy as u64) * (src_h as u64)) / (render_h as u64))
+                                    .min((src_h - 1) as u64) as usize;
+                                let src_row_off = sy * (src_w as usize) * 4;
+                                let dst_row_off = (((off_y + dy) as usize) * (out_w as usize)
+                                    + (off_x as usize))
                                     * 4;
 
-                            for (dx, &sx) in x_lut.iter().enumerate() {
-                                let si = src_row_off + sx * 4;
-                                let di = dst_row_off + dx * 4;
-                                self.buffer[di..di + 4].copy_from_slice(&pixels[si..si + 4]);
+                                for (dx, &sx) in x_lut.iter().enumerate() {
+                                    let si = src_row_off + sx * 4;
+                                    let di = dst_row_off + dx * 4;
+                                    self.buffer[di..di + 4].copy_from_slice(&pixels[si..si + 4]);
+                                }
                             }
                         }
                     }
@@ -196,24 +253,45 @@ impl SoftwareCompositor {
                         let crop_x0 = ((sw - crop_w) * 0.5).max(0.0);
                         let crop_y0 = ((sh - crop_h) * 0.5).max(0.0);
 
-                        let x_lut: Vec<usize> = (0..out_w)
-                            .map(|dx| {
-                                let sx = crop_x0 + ((dx as f64 + 0.5) / dw) * crop_w;
-                                (sx as usize).min((src_w - 1) as usize)
-                            })
-                            .collect();
+                        let opts = ResizeOptions::new()
+                            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+                            .crop(crop_x0, crop_y0, crop_w, crop_h)
+                            .use_alpha(false);
+                        let simd_ok = ImageRef::new(
+                            src_w,
+                            src_h,
+                            &pixels[..src_needed],
+                            PixelType::U8x4,
+                        )
+                        .ok()
+                        .zip(
+                            Image::from_slice_u8(out_w, out_h, &mut self.buffer, PixelType::U8x4)
+                                .ok(),
+                        )
+                        .is_some_and(|(src_img, mut dst_img)| {
+                            self.resizer.resize(&src_img, &mut dst_img, &opts).is_ok()
+                        });
 
-                        for dy in 0..out_h {
-                            let sy =
-                                ((crop_y0 + ((dy as f64 + 0.5) / dh) * crop_h) as usize)
-                                    .min((src_h - 1) as usize);
-                            let src_row_off = sy * (src_w as usize) * 4;
-                            let dst_row_off = (dy as usize) * (out_w as usize) * 4;
+                        if !simd_ok {
+                            let x_lut: Vec<usize> = (0..out_w)
+                                .map(|dx| {
+                                    let sx = crop_x0 + ((dx as f64 + 0.5) / dw) * crop_w;
+                                    (sx as usize).min((src_w - 1) as usize)
+                                })
+                                .collect();
 
-                            for (dx, &sx) in x_lut.iter().enumerate() {
-                                let si = src_row_off + sx * 4;
-                                let di = dst_row_off + dx * 4;
-                                self.buffer[di..di + 4].copy_from_slice(&pixels[si..si + 4]);
+                            for dy in 0..out_h {
+                                let sy =
+                                    ((crop_y0 + ((dy as f64 + 0.5) / dh) * crop_h) as usize)
+                                        .min((src_h - 1) as usize);
+                                let src_row_off = sy * (src_w as usize) * 4;
+                                let dst_row_off = (dy as usize) * (out_w as usize) * 4;
+
+                                for (dx, &sx) in x_lut.iter().enumerate() {
+                                    let si = src_row_off + sx * 4;
+                                    let di = dst_row_off + dx * 4;
+                                    self.buffer[di..di + 4].copy_from_slice(&pixels[si..si + 4]);
+                                }
                             }
                         }
                     }
@@ -237,31 +315,10 @@ pub fn encode_preview_jpeg(
         anyhow::bail!("Invalid RGBA buffer dimensions {w}x{h}");
     }
 
-    let max_dim = w.max(h).max(1);
-    let (out_w, out_h) = if max_dim <= max_edge {
-        (w, h)
-    } else {
-        let scale = (max_edge as f64) / (max_dim as f64);
-        (
-            ((w as f64) * scale).round().max(2.0) as u32,
-            ((h as f64) * scale).round().max(2.0) as u32,
-        )
-    };
-
+    let (scaled, out_w, out_h) = downscale_rgba(rgba, w, h, max_edge);
     let mut rgb = Vec::with_capacity((out_w as usize) * (out_h as usize) * 3);
-    let x_lut: Vec<usize> = (0..out_w)
-        .map(|x| (((x as u64) * (w as u64)) / (out_w as u64)).min((w - 1) as u64) as usize)
-        .collect();
-
-    for y in 0..out_h {
-        let sy = (((y as u64) * (h as u64)) / (out_h as u64)).min((h - 1) as u64) as usize;
-        let row_off = sy * (w as usize) * 4;
-        for &sx in &x_lut {
-            let i = row_off + sx * 4;
-            rgb.push(rgba[i]);
-            rgb.push(rgba[i + 1]);
-            rgb.push(rgba[i + 2]);
-        }
+    for px in scaled.chunks_exact(4) {
+        rgb.extend_from_slice(&px[..3]);
     }
 
     let mut jpeg = Vec::with_capacity(32 * 1024);
@@ -270,22 +327,8 @@ pub fn encode_preview_jpeg(
     Ok(jpeg)
 }
 
-/// Fast LUT-based RGBA8 downscale for direct `egui::TextureHandle` GPU preview upload.
-pub fn downscale_rgba(rgba: &[u8], w: u32, h: u32, max_edge: u32) -> (Vec<u8>, u32, u32) {
-    if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
-        return (Vec::new(), 0, 0);
-    }
-
-    let max_dim = w.max(h).max(1);
-    if max_dim <= max_edge {
-        let len = (w as usize) * (h as usize) * 4;
-        return (rgba[..len].to_vec(), w, h);
-    }
-
-    let scale = (max_edge as f64) / (max_dim as f64);
-    let out_w = ((w as f64) * scale).round().max(2.0) as u32;
-    let out_h = ((h as f64) * scale).round().max(2.0) as u32;
-
+/// Scalar LUT fallback for RGBA8 downscale (used only if input slice is unaligned or in parity benchmarks).
+fn downscale_rgba_scalar(rgba: &[u8], w: u32, h: u32, out_w: u32, out_h: u32) -> Vec<u8> {
     let mut out = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
     let x_lut: Vec<usize> = (0..out_w)
         .map(|x| (((x as u64) * (w as u64)) / (out_w as u64)).min((w - 1) as u64) as usize)
@@ -300,6 +343,39 @@ pub fn downscale_rgba(rgba: &[u8], w: u32, h: u32, max_edge: u32) -> (Vec<u8>, u
             let di = dst_row_off + dx * 4;
             out[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
         }
+    }
+    out
+}
+
+/// SIMD-accelerated RGBA8 downscale (`fast_image_resize` AVX2/SSE4.1) for GPU preview texture upload.
+pub fn downscale_rgba(rgba: &[u8], w: u32, h: u32, max_edge: u32) -> (Vec<u8>, u32, u32) {
+    let src_len = (w as usize) * (h as usize) * 4;
+    if w == 0 || h == 0 || rgba.len() < src_len {
+        return (Vec::new(), 0, 0);
+    }
+
+    let max_dim = w.max(h).max(1);
+    if max_dim <= max_edge {
+        return (rgba[..src_len].to_vec(), w, h);
+    }
+
+    let scale = (max_edge as f64) / (max_dim as f64);
+    let out_w = ((w as f64) * scale).round().max(2.0) as u32;
+    let out_h = ((h as f64) * scale).round().max(2.0) as u32;
+
+    let mut out = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+    let opts = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false);
+    let simd_ok = ImageRef::new(w, h, &rgba[..src_len], PixelType::U8x4)
+        .ok()
+        .zip(Image::from_slice_u8(out_w, out_h, &mut out, PixelType::U8x4).ok())
+        .is_some_and(|(src_img, mut dst_img)| {
+            DOWNSCALE_RESIZER.with(|r| r.borrow_mut().resize(&src_img, &mut dst_img, &opts).is_ok())
+        });
+
+    if !simd_ok {
+        return (downscale_rgba_scalar(rgba, w, h, out_w, out_h), out_w, out_h);
     }
 
     (out, out_w, out_h)
@@ -406,8 +482,8 @@ pub fn composite_recording_overlays(
     composite_overlays_for_pass(rgba, w, h, batches, PassKind::RecordPass);
 }
 
-/// Converts an RGBA8 frame to BT.709 NV12 on CPU (used when software overlays or transitions run alongside an NV12 encoder session).
-pub fn rgba_to_nv12_bt709(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+/// Scalar BT.709 NV12 reference encoder (used as fallback and accuracy/speed benchmark baseline).
+fn rgba_to_nv12_bt709_scalar(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     let w_us = w as usize;
     let h_us = h as usize;
     let y_len = w_us * h_us;
@@ -452,6 +528,42 @@ pub fn rgba_to_nv12_bt709(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
             out[uv_idx] = u.clamp(16.0, 240.0) as u8;
             out[uv_idx + 1] = v.clamp(16.0, 240.0) as u8;
         }
+    }
+
+    out
+}
+
+/// SIMD-accelerated RGBA8 to BT.709 NV12 conversion (`yuv` AVX2/SSE4.1 runtime dispatch).
+pub fn rgba_to_nv12_bt709(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let w_us = w as usize;
+    let h_us = h as usize;
+    let y_len = w_us * h_us;
+    let uv_len = y_len / 2;
+    let mut out = vec![0u8; y_len + uv_len];
+    if w == 0 || h == 0 || rgba.len() < y_len * 4 || w % 2 != 0 || h % 2 != 0 {
+        return out;
+    }
+
+    let (y_slice, uv_slice) = out.split_at_mut(y_len);
+    let mut bi_planar = yuv::YuvBiPlanarImageMut {
+        y_plane: yuv::BufferStoreMut::Borrowed(y_slice),
+        y_stride: w,
+        uv_plane: yuv::BufferStoreMut::Borrowed(uv_slice),
+        uv_stride: w,
+        width: w,
+        height: h,
+    };
+
+    if let Err(err) = yuv::rgba_to_yuv_nv12(
+        &mut bi_planar,
+        &rgba[..y_len * 4],
+        w * 4,
+        yuv::YuvRange::Limited,
+        yuv::YuvStandardMatrix::Bt709,
+        yuv::YuvConversionMode::Balanced,
+    ) {
+        warn!("SIMD rgba_to_yuv_nv12 failed ({err:?}); falling back to scalar");
+        return rgba_to_nv12_bt709_scalar(rgba, w, h);
     }
 
     out
@@ -944,5 +1056,101 @@ mod tests {
         assert!((mid.x - 0.35).abs() < 1e-4);
         assert!((mid.w - 0.625).abs() < 1e-4);
         assert!((mid.corner_radius - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn simd_nv12_matches_bt709_color_targets() {
+        let white = vec![255u8; 32 * 32 * 4];
+        let nv12_white = rgba_to_nv12_bt709(&white, 32, 32);
+        assert_eq!(nv12_white.len(), 32 * 32 * 3 / 2);
+        assert!((234..=236).contains(&nv12_white[0]), "White Y={}", nv12_white[0]);
+        let uv_start = 32 * 32;
+        assert!((127..=129).contains(&nv12_white[uv_start]), "White U={}", nv12_white[uv_start]);
+        assert!((127..=129).contains(&nv12_white[uv_start + 1]), "White V={}", nv12_white[uv_start + 1]);
+
+        let green = vec![0u8, 255, 0, 255].repeat(32 * 32);
+        let nv12_green = rgba_to_nv12_bt709(&green, 32, 32);
+        assert!((171..=175).contains(&nv12_green[0]), "Green Y={}", nv12_green[0]);
+        assert!(nv12_green[uv_start] < 60, "Green U={}", nv12_green[uv_start]);
+        assert!(nv12_green[uv_start + 1] < 60, "Green V={}", nv12_green[uv_start + 1]);
+
+        let mut grad = vec![0u8; 64 * 64 * 4];
+        for y in 0..64u32 {
+            for x in 0..64u32 {
+                let i = ((y * 64 + x) * 4) as usize;
+                grad[i] = (x * 4) as u8;
+                grad[i + 1] = (y * 4) as u8;
+                grad[i + 2] = ((x + y) * 2) as u8;
+                grad[i + 3] = 255;
+            }
+        }
+        let simd = rgba_to_nv12_bt709(&grad, 64, 64);
+        let scalar = rgba_to_nv12_bt709_scalar(&grad, 64, 64);
+        let max_diff = simd
+            .iter()
+            .zip(scalar.iter())
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap_or(0);
+        assert!(max_diff <= 2, "Expected SIMD vs scalar BT.709 max diff <= 2, got {max_diff}");
+    }
+
+    #[test]
+    fn bench_simd_hotpaths_vs_scalar() {
+        let w = 1920u32;
+        let h = 1080u32;
+        let mut frame = vec![0u8; (w as usize) * (h as usize) * 4];
+        for (idx, chunk) in frame.chunks_exact_mut(4).enumerate() {
+            chunk[0] = (idx % 251) as u8;
+            chunk[1] = ((idx * 3) % 241) as u8;
+            chunk[2] = ((idx * 7) % 239) as u8;
+            chunk[3] = 255;
+        }
+
+        let iters = 10u32;
+
+        let t0 = std::time::Instant::now();
+        let mut simd_down_len = 0usize;
+        for _ in 0..iters {
+            let (out, ow, oh) = downscale_rgba(std::hint::black_box(&frame), w, h, 960);
+            assert_eq!((ow, oh), (960, 540));
+            simd_down_len = out.len();
+        }
+        let simd_down_ms = t0.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);
+
+        let t1 = std::time::Instant::now();
+        let mut scalar_down_len = 0usize;
+        for _ in 0..iters {
+            let out = downscale_rgba_scalar(std::hint::black_box(&frame), w, h, 960, 540);
+            scalar_down_len = out.len();
+        }
+        let scalar_down_ms = t1.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);
+        assert_eq!(simd_down_len, scalar_down_len);
+
+        let t2 = std::time::Instant::now();
+        let mut simd_nv12_len = 0usize;
+        for _ in 0..iters {
+            let nv12 = rgba_to_nv12_bt709(std::hint::black_box(&frame), w, h);
+            simd_nv12_len = nv12.len();
+        }
+        let simd_nv12_ms = t2.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);
+
+        let t3 = std::time::Instant::now();
+        let mut scalar_nv12_len = 0usize;
+        for _ in 0..iters {
+            let nv12 = rgba_to_nv12_bt709_scalar(std::hint::black_box(&frame), w, h);
+            scalar_nv12_len = nv12.len();
+        }
+        let scalar_nv12_ms = t3.elapsed().as_secs_f64() * 1000.0 / f64::from(iters);
+        assert_eq!(simd_nv12_len, scalar_nv12_len);
+
+        println!(
+            "BENCH downscale_rgba 1080p->540p: SIMD={simd_down_ms:.3} ms vs Scalar={scalar_down_ms:.3} ms (speedup={:.2}x)",
+            scalar_down_ms / simd_down_ms.max(0.001)
+        );
+        println!(
+            "BENCH rgba_to_nv12_bt709 1080p: SIMD={simd_nv12_ms:.3} ms vs Scalar={scalar_nv12_ms:.3} ms (speedup={:.2}x)",
+            scalar_nv12_ms / simd_nv12_ms.max(0.001)
+        );
     }
 }

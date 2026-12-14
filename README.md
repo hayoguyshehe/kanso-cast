@@ -23,6 +23,8 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 - **GPU Compositor & Hardware Encoders (`wgpu` + `ffmpeg`):**
   - Multi-layer GPU scene composition with Chroma Key, Privacy Blur, Webcam Enhancement, LUTs, rounded corners, crop, flip/rotate, and Studio Mode transitions (`Cut`, `Fade`, `Slide`, `MoveMorph`).
   - Simultaneous **16:9 Landscape + 9:16 Portrait** rendering/output, Lossless MKV -> MP4 remux, RAM Replay Buffer, NVIDIA NVENC / AMD AMF / Intel QSV auto-detection, and `x264` CPU fallback.
+- **Zero-Lock Real-Time Pipeline (Pure Rust Optimizations):**
+  - `mimalloc` global allocator, wait-free `arc-swap` capture/preview handoff, SIMD (`AVX2`/`SSE4.1`) preview downscale (`fast_image_resize`) and BT.709 NV12 conversion (`yuv`), lock-free SPSC `ringbuf` audio queues, and sub-millisecond `spin_sleep` frame/audio clock pacing.
 - **Audio Engine + RNNoise AI Denoise:**
   - Low-latency mixer with horizontal 25-segment faders (double-click any fader to reset to 100% Unity), per-channel DSP (RNNoise, Gate, Compressor, De-esser, Limiter), 6-track VOD separation, Per-App Audio Capture, and global hotkeys.
 - **4-Tier Responsive GPUI Layout + Multi-Monitor Popouts:**

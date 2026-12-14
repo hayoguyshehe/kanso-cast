@@ -4,6 +4,13 @@ KansoCast itself is licensed under the **MIT License** ([LICENSE](LICENSE)) and 
 
 ## Embedded & Linked Libraries (Permissive Licenses)
 - **Rust Core Crates:** `gpui` / `wgpu` / `serde` / `tokio` / `windows` / `rhai` / `wasmi` / `cpal` / `sha2` / `zip` / `ureq` / `tungstenite` (MIT / Apache-2.0 dual-licensed).
+- **Open-Source Performance & Media Crates:**
+  - `mimalloc` (`https://github.com/purpleprotocol/mimalloc_rust` / Microsoft mimalloc, MIT License) — low-fragmentation global memory allocator.
+  - `arc-swap` (`https://github.com/vorner/arc-swap`, MIT OR Apache-2.0) — wait-free atomic frame buffer swapping.
+  - `fast_image_resize` (`https://github.com/Cykooz/fast_image_resize`, MIT OR Apache-2.0) — SIMD (AVX2 / SSE4.1) canvas & preview image scaling.
+  - `yuv` (`https://github.com/awxkee/yuvutils-rs`, BSD-3-Clause OR Apache-2.0) — SIMD BT.709 RGBA-to-NV12 color space conversion.
+  - `spin_sleep` (`https://github.com/alexheretic/spin-sleep`, Apache-2.0) — sub-millisecond hybrid sleep + spin frame/audio pacing.
+  - `ringbuf` (`https://github.com/agerasev/ringbuf`, MIT OR Apache-2.0) — lock-free SPSC audio capture & monitor ring buffers.
 - **Audio Noise Suppression:** `nnnoiseless` (BSD-3-Clause).
 - **Icons:** Phosphor Icons (`Phosphor.ttf`, MIT License).
 

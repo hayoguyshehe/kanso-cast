@@ -7,8 +7,7 @@ use gpui::{
     RenderImage, SharedString, TaskExt, TitlebarOptions, Window, WindowBounds, WindowOptions,
     div, img, prelude::*, px, size,
 };
-use smallvec::SmallVec;
-use studio_core::controller::{PreviewFrameBuffer, StudioController};
+use studio_core::controller::StudioController;
 
 use crate::components::{badge_chip, cta_button, fit_aspect, pill_button, pill_icon_button};
 use crate::icons::{self, ph_icon};
@@ -500,20 +499,11 @@ impl ProjectorPopoutView {
         view
     }
 
-    fn rgba_to_img(frame: &PreviewFrameBuffer) -> Option<Arc<RenderImage>> {
-        let mut bgra = frame.rgba.clone();
-        for px_chunk in bgra.chunks_exact_mut(4) {
-            px_chunk.swap(0, 2);
-        }
-        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(frame.width, frame.height, bgra)
-            .map(|buf| Arc::new(RenderImage::new(SmallVec::from_elem(image::Frame::new(buf), 1))))
-    }
-
     pub fn refresh_frame(&mut self) {
         if let Some(frame) = self.controller.latest_preview() {
             if frame.seq != self.last_seq {
                 self.last_seq = frame.seq;
-                if let Some(img) = Self::rgba_to_img(&frame) {
+                if let Some(img) = crate::app::KansoCastApp::rgba_frame_to_render_image(&frame) {
                     self.preview_image = Some(img);
                 }
             }

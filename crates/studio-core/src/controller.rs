@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
+use arc_swap::ArcSwapOption;
 use audio_engine::{
     list_audio_processes, AudioEngine, GlobalHotkeyListener, HotkeyEvent, TrackSink,
 };
@@ -74,10 +75,16 @@ pub struct PreviewFrameBuffer {
     pub seq: u64,
 }
 
+struct RawFrameBuffer {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
 struct ActiveTransition {
     started_at: Instant,
-    prev_primary: Option<(Vec<u8>, u32, u32)>,
-    prev_portrait: Option<(Vec<u8>, u32, u32)>,
+    prev_primary: Option<Arc<RawFrameBuffer>>,
+    prev_portrait: Option<Arc<RawFrameBuffer>>,
     prev_layers: Vec<SceneLayer>,
 }
 
@@ -100,8 +107,8 @@ pub struct StudioController {
     studio_mode: AtomicBool,
     transition: RwLock<TransitionConfig>,
     transition_state: Mutex<Option<ActiveTransition>>,
-    last_raw_primary: Mutex<Option<(Vec<u8>, u32, u32)>>,
-    last_raw_portrait: Mutex<Option<(Vec<u8>, u32, u32)>>,
+    last_raw_primary: ArcSwapOption<RawFrameBuffer>,
+    last_raw_portrait: ArcSwapOption<RawFrameBuffer>,
     config: RwLock<RecordingConfig>,
     stream_config: RwLock<StreamConfig>,
     replay_config: RwLock<ReplayBufferConfig>,
@@ -124,9 +131,9 @@ pub struct StudioController {
     last_replay_stats: RwLock<ReplayBufferStats>,
     plugin_manager: Mutex<PluginManager>,
     latest_overlays: RwLock<Vec<PluginOverlayBatch>>,
-    latest_preview: Mutex<Option<Arc<PreviewFrameBuffer>>>,
-    latest_preview_portrait: Mutex<Option<Arc<PreviewFrameBuffer>>>,
-    latest_studio_preview: Mutex<Option<Arc<PreviewFrameBuffer>>>,
+    latest_preview: ArcSwapOption<PreviewFrameBuffer>,
+    latest_preview_portrait: ArcSwapOption<PreviewFrameBuffer>,
+    latest_studio_preview: ArcSwapOption<PreviewFrameBuffer>,
     preview_seq: AtomicU64,
     portrait_seq: AtomicU64,
     studio_preview_seq: AtomicU64,
@@ -303,8 +310,8 @@ impl StudioController {
             studio_mode: AtomicBool::new(false),
             transition: RwLock::new(transition),
             transition_state: Mutex::new(None),
-            last_raw_primary: Mutex::new(None),
-            last_raw_portrait: Mutex::new(None),
+            last_raw_primary: ArcSwapOption::empty(),
+            last_raw_portrait: ArcSwapOption::empty(),
             config: RwLock::new(initial_config),
             stream_config: RwLock::new(stream_config),
             replay_config: RwLock::new(replay_config),
@@ -327,9 +334,9 @@ impl StudioController {
             last_replay_stats: RwLock::new(ReplayBufferStats::default()),
             plugin_manager: Mutex::new(plugin_manager),
             latest_overlays: RwLock::new(Vec::new()),
-            latest_preview: Mutex::new(None),
-            latest_preview_portrait: Mutex::new(None),
-            latest_studio_preview: Mutex::new(None),
+            latest_preview: ArcSwapOption::empty(),
+            latest_preview_portrait: ArcSwapOption::empty(),
+            latest_studio_preview: ArcSwapOption::empty(),
             preview_seq: AtomicU64::new(0),
             portrait_seq: AtomicU64::new(0),
             studio_preview_seq: AtomicU64::new(0),
@@ -453,11 +460,11 @@ impl StudioController {
     }
 
     pub fn latest_preview(&self) -> Option<Arc<PreviewFrameBuffer>> {
-        self.latest_preview.lock().clone()
+        self.latest_preview.load_full()
     }
 
     pub fn latest_preview_portrait(&self) -> Option<Arc<PreviewFrameBuffer>> {
-        self.latest_preview_portrait.lock().clone()
+        self.latest_preview_portrait.load_full()
     }
 
     pub fn is_studio_mode(&self) -> bool {
@@ -488,7 +495,7 @@ impl StudioController {
     }
 
     pub fn latest_studio_preview(&self) -> Option<Arc<PreviewFrameBuffer>> {
-        self.latest_studio_preview.lock().clone()
+        self.latest_studio_preview.load_full()
     }
 
     pub fn latest_overlays(&self) -> Vec<PluginOverlayBatch> {
@@ -718,8 +725,8 @@ impl StudioController {
         if changed {
             let trans = self.transition.read().clone();
             if trans.kind != TransitionKind::Cut && trans.duration_ms > 0 {
-                let prev_primary = self.last_raw_primary.lock().clone();
-                let prev_portrait = self.last_raw_portrait.lock().clone();
+                let prev_primary = self.last_raw_primary.load_full();
+                let prev_portrait = self.last_raw_portrait.load_full();
                 let old_id = self.active_scene_id.read().clone();
                 let prev_layers = self
                     .scenes
@@ -973,16 +980,15 @@ impl StudioController {
     }
 
     pub fn take_program_snapshot(&self) -> Result<PathBuf> {
-        let (rgba, w, h) = self
+        let raw = self
             .last_raw_primary
-            .lock()
-            .clone()
+            .load_full()
             .ok_or_else(|| anyhow!("No composited program frame available yet"))?;
         let out_dir = PathBuf::from(&self.config.read().output_dir).join("Snapshots");
         fs::create_dir_all(&out_dir)?;
         let ts = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
         let path = out_dir.join(format!("KansoShot_{ts}.png"));
-        let img = image::RgbaImage::from_raw(w, h, rgba)
+        let img = image::RgbaImage::from_raw(raw.width, raw.height, raw.rgba.clone())
             .ok_or_else(|| anyhow!("Program snapshot dimensions invalid"))?;
         img.save(&path)?;
         *self.last_snapshot_path.write() = Some(path.clone());
@@ -3100,6 +3106,7 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
         }
     };
     let mut sw_fallback = SoftwareCompositor::new();
+    let frame_sleeper = spin_sleep::SpinSleeper::default();
     let started_at = Instant::now();
     let mut marked_healthy = false;
     let mut next_tick = Instant::now();
@@ -3431,10 +3438,13 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
                 let dur = Duration::from_millis(u64::from(trans_cfg.duration_ms.max(1)));
                 let t = (active_t.started_at.elapsed().as_secs_f32() / dur.as_secs_f32())
                     .clamp(0.0, 1.0);
-                if let Some((ref prev_p, pw, ph)) = active_t.prev_primary {
-                    if trans_cfg.kind != TransitionKind::MoveMorph && pw == pri_w && ph == pri_h {
+                if let Some(ref prev_p) = active_t.prev_primary {
+                    if trans_cfg.kind != TransitionKind::MoveMorph
+                        && prev_p.width == pri_w
+                        && prev_p.height == pri_h
+                    {
                         primary_rgba = blend_transition_frames(
-                            prev_p,
+                            &prev_p.rgba,
                             &primary_rgba,
                             pri_w,
                             pri_h,
@@ -3443,12 +3453,15 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
                         );
                     }
                 }
-                if let (Some(ref mut port_buf), Some((ref prev_v, vw, vh))) =
+                if let (Some(ref mut port_buf), Some(ref prev_v)) =
                     (&mut portrait_rgba, &active_t.prev_portrait)
                 {
-                    if trans_cfg.kind != TransitionKind::MoveMorph && *vw == 1080 && *vh == 1920 {
+                    if trans_cfg.kind != TransitionKind::MoveMorph
+                        && prev_v.width == 1080
+                        && prev_v.height == 1920
+                    {
                         *port_buf = blend_transition_frames(
-                            prev_v,
+                            &prev_v.rgba,
                             port_buf,
                             1080,
                             1920,
@@ -3589,13 +3602,6 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
             }
 
             *ctrl.health_alerts.write() = next_alerts;
-        }
-
-        if !primary_rgba.is_empty() {
-            *ctrl.last_raw_primary.lock() = Some((primary_rgba.clone(), pri_w, pri_h));
-        }
-        if let Some(ref p_buf) = portrait_rgba {
-            *ctrl.last_raw_portrait.lock() = Some((p_buf.clone(), 1080, 1920));
         }
 
         // True Selective Recording 2-Pass with Zero-swscale BT.709 NV12 GPU fast-path
@@ -3797,26 +3803,26 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
             let (preview_rgba, pw, ph) = downscale_rgba(&primary_rgba, pri_w, pri_h, 960);
             if pw > 0 && ph > 0 {
                 let seq = ctrl.preview_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                *ctrl.latest_preview.lock() = Some(Arc::new(PreviewFrameBuffer {
+                ctrl.latest_preview.store(Some(Arc::new(PreviewFrameBuffer {
                     rgba: preview_rgba,
                     width: pw,
                     height: ph,
                     fps: target_hz as f32,
                     seq,
-                }));
+                })));
             }
 
             if let Some(ref port_buf) = portrait_rgba {
                 let (port_rgba, vw, vh) = downscale_rgba(port_buf, 1080, 1920, 720);
                 if vw > 0 && vh > 0 {
                     let seq = ctrl.portrait_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                    *ctrl.latest_preview_portrait.lock() = Some(Arc::new(PreviewFrameBuffer {
+                    ctrl.latest_preview_portrait.store(Some(Arc::new(PreviewFrameBuffer {
                         rgba: port_rgba,
                         width: vw,
                         height: vh,
                         fps: target_hz as f32,
                         seq,
-                    }));
+                    })));
                 }
             }
 
@@ -3852,13 +3858,13 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
                 if let Some((rgba, sw, sh)) = studio_buf {
                     if sw > 0 && sh > 0 {
                         let seq = ctrl.studio_preview_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                        *ctrl.latest_studio_preview.lock() = Some(Arc::new(PreviewFrameBuffer {
+                        ctrl.latest_studio_preview.store(Some(Arc::new(PreviewFrameBuffer {
                             rgba,
                             width: sw,
                             height: sh,
                             fps: target_hz as f32,
                             seq,
-                        }));
+                        })));
                     }
                 }
             }
@@ -3866,9 +3872,24 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
             (on_repaint)();
         }
 
+        if !primary_rgba.is_empty() {
+            ctrl.last_raw_primary.store(Some(Arc::new(RawFrameBuffer {
+                rgba: primary_rgba,
+                width: pri_w,
+                height: pri_h,
+            })));
+        }
+        if let Some(p_buf) = portrait_rgba {
+            ctrl.last_raw_portrait.store(Some(Arc::new(RawFrameBuffer {
+                rgba: p_buf,
+                width: 1080,
+                height: 1920,
+            })));
+        }
+
         let after = Instant::now();
         if next_tick > after {
-            thread::sleep(next_tick - after);
+            frame_sleeper.sleep(next_tick - after);
         } else if after.duration_since(next_tick) > Duration::from_millis(120) {
             next_tick = after;
         }

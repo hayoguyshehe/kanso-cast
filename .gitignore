@@ -14,3 +14,4 @@ layout_v2.json
 crashes/
 plugins/plugins_state.json
 plugins/permissions.json
+/.cargo/config.toml
