@@ -214,6 +214,7 @@ fn run_process_loopback(
     }
 }
 
+#[cfg(windows)]
 unsafe fn run_process_loopback_inner(
     pid: u32,
     process_name: &str,
