@@ -11,13 +11,13 @@
 [![GitHub Discussions](https://img.shields.io/github/discussions/hayoguyshehe/kanso-cast?style=flat-square&color=a855f7)](https://github.com/hayoguyshehe/kanso-cast/discussions)
 [![Good First Issues](https://img.shields.io/github/issues/hayoguyshehe/kanso-cast/good%20first%20issue?style=flat-square&color=7057ff&label=good%20first%20issues)](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)
 
-Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** is a free, open-source alternative to **OBS Studio** and **Streamlabs Desktop** built entirely in **Rust** with zero telemetry, zero ads, and zero paywalls.
+Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** is a free, open-source live streaming & recording studio **inspired by [OBS Studio](https://obsproject.com/)** (and creator workflows popularized by Streamlabs), built from scratch in **100% Pure Rust** with zero telemetry, zero ads, and zero paywalls.
 
 ---
 
 ## What is KansoCast?
 
-**KansoCast** is a native Windows desktop **live streaming software and screen recorder** written in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders rather than Qt or an Electron browser wrapper. It combines OBS-grade multi-layer scene compositing, simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Every stream key is encrypted locally with **Windows DPAPI** (`CryptProtectData`), and all features remain 100% free under the **MIT License**.
+**KansoCast** is a native Windows desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Every stream key is encrypted locally with **Windows DPAPI** (`CryptProtectData`), and all features remain 100% free under the **MIT License**.
 
 ---
 
@@ -193,4 +193,5 @@ Mencari **aplikasi live streaming & screen recorder ringan gratis alternatif OBS
 ## License & Voluntary Support
 
 - **License:** [MIT License](LICENSE) — free forever for personal, creator, and community use. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Rust crates & FFmpeg runtime notices.
+- **Inspiration & Acknowledgments:** KansoCast is **inspired by [OBS Studio](https://obsproject.com/)** and its pioneering open-source scene/source broadcasting architecture. KansoCast is written independently in Pure Rust and is not affiliated with, sponsored by, or endorsed by the OBS Project.
 - **Support Development (100% Optional):** KansoCast never locks features behind subscriptions or paywalls. If this tool helps your stream, starring the repository or voluntary community support via **GitHub Sponsors** (see `.github/FUNDING.yml`) helps fund hardware and cross-OS testing.
