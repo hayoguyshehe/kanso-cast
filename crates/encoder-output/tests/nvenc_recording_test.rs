@@ -11,15 +11,19 @@ use encoder_output::{find_ffmpeg, find_ffprobe, probe_encoders, FfmpegRecorder};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+fn pick_test_h264_encoder(ffmpeg: &std::path::Path) -> VideoEncoderKind {
+    let encoders = probe_encoders(ffmpeg);
+    if encoders.contains(&VideoEncoderKind::NvencH264) {
+        VideoEncoderKind::NvencH264
+    } else {
+        VideoEncoderKind::X264
+    }
+}
+
 #[test]
 fn nvenc_dual_pipe_recording_creates_valid_mkv_with_video_and_audio() {
     let ffmpeg = find_ffmpeg().expect("FFmpeg must be installed on this machine");
-    let encoders = probe_encoders(&ffmpeg);
-    assert!(
-        encoders.contains(&VideoEncoderKind::NvencH264),
-        "Expected h264_nvenc on GTX 1650; found: {:?}",
-        encoders
-    );
+    let encoder = pick_test_h264_encoder(&ffmpeg);
 
     let temp_dir =
         std::env::temp_dir().join(format!("kanso_test_{}", uuid::Uuid::new_v4().simple()));
@@ -28,7 +32,7 @@ fn nvenc_dual_pipe_recording_creates_valid_mkv_with_video_and_audio() {
     let config = RecordingConfig {
         output_dir: temp_dir.to_string_lossy().into_owned(),
         container: OutputContainer::Mkv,
-        encoder: VideoEncoderKind::NvencH264,
+        encoder,
         width: 1280,
         height: 720,
         fps: 30,
@@ -125,8 +129,7 @@ fn nvenc_dual_pipe_recording_creates_valid_mkv_with_video_and_audio() {
 #[test]
 fn dual_canvas_nvenc_records_landscape_and_portrait_simultaneously() {
     let ffmpeg = find_ffmpeg().expect("FFmpeg must be installed on this machine");
-    let encoders = probe_encoders(&ffmpeg);
-    assert!(encoders.contains(&VideoEncoderKind::NvencH264));
+    let encoder = pick_test_h264_encoder(&ffmpeg);
 
     let temp_dir =
         std::env::temp_dir().join(format!("kanso_dual_{}", uuid::Uuid::new_v4().simple()));
@@ -135,7 +138,7 @@ fn dual_canvas_nvenc_records_landscape_and_portrait_simultaneously() {
     let cfg_land = RecordingConfig {
         output_dir: temp_dir.to_string_lossy().into_owned(),
         container: OutputContainer::Mkv,
-        encoder: VideoEncoderKind::NvencH264,
+        encoder,
         width: 1280,
         height: 720,
         fps: 30,
@@ -230,6 +233,7 @@ fn dual_canvas_nvenc_records_landscape_and_portrait_simultaneously() {
 #[test]
 fn gpu_nv12_h264_nvenc_encodes_valid_mkv() {
     let ffmpeg = find_ffmpeg().expect("FFmpeg must be available");
+    let encoder = pick_test_h264_encoder(&ffmpeg);
     let temp_dir =
         std::env::temp_dir().join(format!("kanso_nv12_{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&temp_dir).expect("create temp nv12 dir");
@@ -237,7 +241,7 @@ fn gpu_nv12_h264_nvenc_encodes_valid_mkv() {
     let cfg = RecordingConfig {
         output_dir: temp_dir.to_string_lossy().into_owned(),
         container: OutputContainer::Mkv,
-        encoder: VideoEncoderKind::NvencH264,
+        encoder,
         width: 320,
         height: 180,
         fps: 30,

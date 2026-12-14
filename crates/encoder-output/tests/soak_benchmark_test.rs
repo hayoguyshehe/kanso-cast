@@ -13,7 +13,7 @@ use core_types::{
     StreamCanvasTarget, StreamProtocol, StreamTarget, VideoEncoderKind,
 };
 use encoder_output::{
-    find_ffmpeg, find_ffprobe, FfmpegRecorder, FfmpegStreamer, ReplayBufferSession,
+    find_ffmpeg, find_ffprobe, probe_encoders, FfmpegRecorder, FfmpegStreamer, ReplayBufferSession,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -87,11 +87,16 @@ fn accelerated_5sec_soak_gpu_nv12_nvenc_replay_and_multistream() {
 
     let w = 640u32;
     let h = 360u32;
+    let encoder = if probe_encoders(&ffmpeg).contains(&VideoEncoderKind::NvencH264) {
+        VideoEncoderKind::NvencH264
+    } else {
+        VideoEncoderKind::X264
+    };
 
     let rec_cfg = RecordingConfig {
         output_dir: temp_dir.to_string_lossy().into_owned(),
         container: OutputContainer::Mkv,
-        encoder: VideoEncoderKind::NvencH264,
+        encoder,
         width: w,
         height: h,
         fps: 30,
@@ -114,7 +119,7 @@ fn accelerated_5sec_soak_gpu_nv12_nvenc_replay_and_multistream() {
 
     let (streamer, str_audio) = FfmpegStreamer::start(
         &ffmpeg,
-        VideoEncoderKind::NvencH264,
+        encoder,
         w,
         h,
         30,

@@ -20,6 +20,10 @@
    - `.kansoplugin` and `.kansobackup` archives verify paths against Zip-Slip traversal before writing to disk; plugin packages support SHA-256 verification.
    - Release update checks require `https://` URLs for both the update feed and download target (`127.0.0.1`/`localhost` allowed only during local tests).
 
+## Code Signing & Privacy Policy
+
+- **Free Open-Source Code Signing:** Provided via [SignPath Foundation](https://signpath.org/) / [SignPath.io](https://about.signpath.io/) for official GitHub Actions release builds — see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing scope, provenance guarantees, and KansoCast's zero-telemetry privacy commitment.
+
 ## Reporting a Vulnerability
 
 Please open a private security advisory on the official KansoCast repository instead of posting unredacted keys, crash dumps, or exploit payloads publicly.

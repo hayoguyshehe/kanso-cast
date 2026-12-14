@@ -10,7 +10,11 @@ $sumsPath = Join-Path $distRoot 'SHA256SUMS.txt'
 
 Write-Host "1/5 Checking running processes & building KansoCast v$version (GPUI native release)..."
 Get-Process -Name 'kansocast' -ErrorAction SilentlyContinue | Stop-Process -Force
-cargo build --release -j 2 --manifest-path (Join-Path $root 'Cargo.toml') -p kansocast
+$buildArgs = @('build', '--release', '--manifest-path', (Join-Path $root 'Cargo.toml'), '-p', 'kansocast')
+if (-not $env:CI) {
+    $buildArgs += @('-j', '2')
+}
+cargo @buildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $exeSrc = Join-Path $root 'target\release\kansocast.exe'
@@ -27,7 +31,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'runtime') | Out-
 
 Copy-Item $exeSrc (Join-Path $stageDir 'kansocast.exe')
 Copy-Item -Recurse (Join-Path $root 'plugins') (Join-Path $stageDir 'plugins')
-foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md', 'ARCHITECTURE.md', 'PLUGIN_SDK.md')) {
+foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'THIRD_PARTY_NOTICES.md', 'ARCHITECTURE.md', 'PLUGIN_SDK.md')) {
     $p = Join-Path $root $doc
     if (Test-Path $p) {
         Copy-Item $p (Join-Path $stageDir $doc)
@@ -35,9 +39,12 @@ foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'THIRD
 }
 
 Write-Host '3/5 Bundling zero-dependency FFmpeg/FFprobe runtime...'
+$chocoFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 $ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
 $ffmpegSrc = if ($env:KANSO_FFMPEG_PATH -and (Test-Path $env:KANSO_FFMPEG_PATH)) {
     $env:KANSO_FFMPEG_PATH
+} elseif ($chocoFfmpeg -and (Test-Path $chocoFfmpeg)) {
+    $chocoFfmpeg
 } elseif ($ffmpegCmd) {
     $ffmpegCmd.Source
 } else {

@@ -33,10 +33,11 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 - **17 Zero-Bloat Opt-In Modules & Sandboxed Plugins:**
   - Features install/run **only when you use them**: PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), Wireless/USB Phone Cast, Extended Touch Stream Deck (browser QR + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and Overlay Builder.
   - Extensible via hot-reloading **Rhai** scripts and fuel-metered **WebAssembly (`.kansoplugin`)** plugins — see [PLUGIN_SDK.md](PLUGIN_SDK.md).
-- **Security-First Design ([SECURITY.md](SECURITY.md)):**
+- **Security-First Design ([SECURITY.md](SECURITY.md) & [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)):**
   - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`), automatically scrubbed when exporting `.kansobackup` or diagnostics archives.
   - Randomized per-session **LAN pairing tokens** embedded in QR URLs for Stream Deck, Cast Device, and Guest Collab (`401 Unauthorized` without valid token); Virtual Camera binds strictly to `127.0.0.1`.
   - Automated RTMP/RTMPS/SRT secret redaction in FFmpeg error logs and HTTPS-enforced release update checks.
+  - **Code Signing Policy:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
 
 ---
 
@@ -50,7 +51,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 3. Extract anywhere and launch **`kansocast.exe`**.
 
 > [!NOTE]
-> **Windows SmartScreen Notice (Early Beta):** Early beta binaries are unsigned while we complete open-source signing onboarding. Windows may show *"Windows protected your PC"*. You can click *More info -> Run anyway*, or inspect this entire repository and compile `kansocast.exe` yourself from source in 1 command below!
+> **Windows SmartScreen Notice (Early Beta) & SignPath Code Signing:** Early beta binaries are unsigned while SignPath Foundation open-source code signing onboarding is being finalized (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). Windows may show *"Windows protected your PC"*. You can click *More info -> Run anyway*, verify the `SHA256SUMS.txt` digest, or compile `kansocast.exe` yourself from source in 1 command below!
 
 ---
 
