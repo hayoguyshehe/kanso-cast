@@ -17,7 +17,7 @@ KansoCast itself is licensed under the **MIT License** ([LICENSE](LICENSE)) and 
 ## External Media Runtime (`runtime/ffmpeg.exe`, `KansoCast.app/Contents/Resources/runtime/ffmpeg`)
 KansoCast spawns `ffmpeg` and `ffprobe` strictly as external CLI subprocesses communicating over OS pipes (Named Pipes on Windows, POSIX FIFOs on macOS/Linux):
 - **Zero Cost / Free Distribution:** Distributing KansoCast with FFmpeg carries **$0 licensing cost**.
-- **macOS Apple Silicon Bundle (`KansoCast.app`):** Bundles unmodified static `darwin-arm64` builds of `ffmpeg` and `ffprobe` from `eugeneware/ffmpeg-static` (`b6.1.1`) alongside verbatim `FFMPEG_LICENSE.txt` and `FFMPEG_README.txt` inside `Contents/Resources/runtime/`.
+- **macOS Apple Silicon Bundle (`KansoCast.app`):** Bundles unmodified static `darwin-arm64` builds of `ffmpeg` and `ffprobe` from Martin Riedl (`1795207104_9.1`, [ffmpeg.org](https://ffmpeg.org) / [build-script](https://git.martin-riedl.de/ffmpeg/build-script)) alongside `FFMPEG_VERSIONS.txt`, `FFMPEG_LICENSE.txt`, and `FFMPEG_README.txt` inside `Contents/Resources/runtime/`.
 - **License Compliance Options when Redistributing `ffmpeg`:**
   1. **LGPL FFmpeg build (recommended for MIT distributions):** Allows bundling FFmpeg alongside MIT binaries cleanly without GPL viral requirements when keeping FFmpeg unmodified and linking/providing LGPL attribution.
   2. **GPL FFmpeg build (e.g., builds compiled with `--enable-gpl --enable-libx264`):** Requires distributing/linking the corresponding FFmpeg source archive (`ffsource` / upstream build commit + build flags) alongside your release notes to satisfy GPLv2/v3 source-availability obligations, while keeping KansoCast's own source code MIT-licensed.

@@ -96,14 +96,14 @@ jobs:
       - name: Cache Static arm64 FFmpeg Runtime
         uses: actions/cache@v4
         with:
-          path: ~/.cache/kansocast/ffmpeg-b6.1.1-arm64
-          key: macos-arm64-ffmpeg-b6.1.1
+          path: ~/.cache/kansocast/ffmpeg-9.1-arm64
+          key: macos-arm64-ffmpeg-9.1-1795207104
 
       - name: Fetch & Verify Static Apple Silicon FFmpeg
         run: |
-          bash scripts/fetch-macos-ffmpeg.sh "$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64"
-          echo "KANSO_MACOS_FFMPEG_DIR=$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64" >> "$GITHUB_ENV"
-          echo "KANSO_FFMPEG_PATH=$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64/ffmpeg" >> "$GITHUB_ENV"
+          bash scripts/fetch-macos-ffmpeg.sh "$HOME/.cache/kansocast/ffmpeg-9.1-arm64"
+          echo "KANSO_MACOS_FFMPEG_DIR=$HOME/.cache/kansocast/ffmpeg-9.1-arm64" >> "$GITHUB_ENV"
+          echo "KANSO_FFMPEG_PATH=$HOME/.cache/kansocast/ffmpeg-9.1-arm64/ffmpeg" >> "$GITHUB_ENV"
 
       - name: Run Apple Silicon Unit Tests
         run: |

@@ -468,7 +468,7 @@ impl FfmpegRecorder {
             .take()
             .ok_or_else(|| anyhow!("Failed to acquire FFmpeg stderr handle"))?;
 
-        let (video_tx, video_rx) = mpsc::sync_channel::<Vec<u8>>(6);
+        let (video_tx, video_rx) = mpsc::sync_channel::<Vec<u8>>(16);
 
         let frames_encoded = Arc::new(AtomicU64::new(0));
         let frames_dropped = Arc::new(AtomicU64::new(0));
@@ -709,6 +709,8 @@ pub fn build_ffmpeg_args_multi(
         "-loglevel".into(),
         "warning".into(),
         "-y".into(),
+        "-analyzeduration".into(),
+        "0".into(),
         "-f".into(),
         "rawvideo".into(),
         "-pix_fmt".into(),
@@ -723,6 +725,10 @@ pub fn build_ffmpeg_args_multi(
 
     for pipe in audio_pipe_paths {
         args.extend([
+            "-analyzeduration".into(),
+            "0".into(),
+            "-probesize".into(),
+            "32768".into(),
             "-f".into(),
             "f32le".into(),
             "-ar".into(),
@@ -1194,6 +1200,8 @@ mod tests {
         let vt_args = build_ffmpeg_args_multi(&cfg_vt, &pipes, &out, InputPixelFormat::Nv12);
         assert!(vt_args.contains(&"h264_videotoolbox".to_string()));
         assert!(vt_args.contains(&"-realtime".to_string()));
+        assert!(vt_args.contains(&"-analyzeduration".to_string()));
+        assert!(vt_args.contains(&"-probesize".to_string()));
 
         let mut cfg_vt_hevc = RecordingConfig::default();
         cfg_vt_hevc.encoder = VideoEncoderKind::VideoToolboxHevc;

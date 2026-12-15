@@ -199,7 +199,7 @@ cargo run --release -p kansocast
 
 ### macOS Apple Silicon (`arm64`)
 
-Requirements: Rust stable toolchain, Xcode Command Line Tools, and macOS 13+. `scripts/package-macos.sh` automatically fetches SHA-256-verified static `ffmpeg`/`ffprobe` (`b6.1.1`) and produces `dist/KansoCast.app` + `dist/KansoCast-v2.3.0-macos-arm64.dmg`:
+Requirements: Rust stable toolchain, Xcode Command Line Tools, and macOS 13+. `scripts/package-macos.sh` automatically fetches SHA-256-verified static `ffmpeg`/`ffprobe` (`9.1`) and produces `dist/KansoCast.app` + `dist/KansoCast-v2.3.0-macos-arm64.dmg`:
 
 ```bash
 git clone https://github.com/hayoguyshehe/kanso-cast.git

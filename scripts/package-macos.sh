@@ -56,7 +56,7 @@ case "$BIN_FILE_INFO" in
 esac
 
 echo "2/7 Preparing verified zero-dependency arm64 FFmpeg/FFprobe runtime..."
-FFMPEG_CACHE_DIR="${KANSO_MACOS_FFMPEG_DIR:-$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64}"
+FFMPEG_CACHE_DIR="${KANSO_MACOS_FFMPEG_DIR:-$HOME/.cache/kansocast/ffmpeg-9.1-arm64}"
 bash "$SCRIPT_DIR/fetch-macos-ffmpeg.sh" "$FFMPEG_CACHE_DIR"
 
 echo "3/7 Generating KansoCast.icns bundle icon..."
@@ -100,6 +100,9 @@ cp "$FFMPEG_CACHE_DIR/ffmpeg" "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"
 cp "$FFMPEG_CACHE_DIR/ffprobe" "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
 cp "$FFMPEG_CACHE_DIR/FFMPEG_LICENSE.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_LICENSE.txt"
 cp "$FFMPEG_CACHE_DIR/FFMPEG_README.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_README.txt"
+if [ -f "$FFMPEG_CACHE_DIR/FFMPEG_VERSIONS.txt" ]; then
+    cp "$FFMPEG_CACHE_DIR/FFMPEG_VERSIONS.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_VERSIONS.txt"
+fi
 chmod +x "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg" "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
 
 cp -R "$ROOT_DIR/plugins/." "$APP_BUNDLE/Contents/Resources/plugins/"
