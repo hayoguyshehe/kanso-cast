@@ -166,26 +166,35 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
     let (rec, aud_tx) = FfmpegRecorder::start_with_format(&ffmpeg, &cfg, Some("x264"), InputPixelFormat::Rgba)
         .expect("start x264 fallback recorder");
     let out_path = rec.output_path().to_path_buf();
-    std::thread::sleep(Duration::from_millis(120));
     let frame = vec![90u8, 120, 200, 255].repeat(320 * 180);
     let mut sample_idx = 0usize;
-    for _f in 0..18 {
-        rec.push_video_frame(frame.clone());
+    let push_audio_burst = |tx: &std::sync::mpsc::SyncSender<Vec<u8>>, idx: &mut usize| {
         for _ in 0..3 {
             let mut pcm = Vec::with_capacity(960 * 4);
             for _ in 0..480 {
-                let s = 0.2 * (TAU * 440.0 * sample_idx as f32 / 48_000.0).sin();
+                let s = 0.2 * (TAU * 440.0 * *idx as f32 / 48_000.0).sin();
                 pcm.extend_from_slice(&s.to_le_bytes());
                 pcm.extend_from_slice(&s.to_le_bytes());
-                sample_idx += 1;
+                *idx += 1;
             }
-            let _ = aud_tx.send(pcm);
+            let _ = tx.send(pcm);
         }
+    };
+
+    // Prime 1 video frame + audio burst immediately so FFmpeg opens both pipe:0 and the POSIX audio FIFO,
+    // then allow libx264 + AAC startup headroom on shared CI VMs before streaming the remaining frames.
+    rec.push_video_frame(frame.clone());
+    push_audio_burst(&aud_tx, &mut sample_idx);
+    std::thread::sleep(Duration::from_millis(350));
+
+    for _f in 0..29 {
+        rec.push_video_frame(frame.clone());
+        push_audio_burst(&aud_tx, &mut sample_idx);
         std::thread::sleep(Duration::from_millis(33));
     }
     drop(aud_tx);
-    std::thread::sleep(Duration::from_millis(100));
-    let stats = rec.stop(18).expect("stop x264 fallback");
+    std::thread::sleep(Duration::from_millis(150));
+    let stats = rec.stop(30).expect("stop x264 fallback");
     assert!(
         stats.frames_encoded >= 10 && stats.output_bytes > 1_000,
         "x264 fallback failed: stats={stats:?}, ffmpeg={ffmpeg:?}"
