@@ -111,7 +111,133 @@ pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[allow(non_upper_case_globals)]
+pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
+    use std::ffi::{c_void, CStr};
+    use std::os::raw::c_char;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        static kCGWindowLayer: *const c_void;
+        static kCGWindowOwnerName: *const c_void;
+        static kCGWindowName: *const c_void;
+        static kCGWindowOwnerPID: *const c_void;
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+        fn CFArrayGetCount(the_array: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
+        fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFNumberGetValue(number: *const c_void, the_type: isize, value_ptr: *mut c_void) -> bool;
+        fn CFStringGetCString(
+            the_string: *const c_void,
+            buffer: *mut c_char,
+            buffer_size: isize,
+            encoding: u32,
+        ) -> bool;
+    }
+
+    struct CfGuard(*const c_void);
+    impl Drop for CfGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { CFRelease(self.0) };
+            }
+        }
+    }
+
+    unsafe fn cf_string_to_rust(ptr: *const c_void) -> Option<String> {
+        const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+        if ptr.is_null() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 512];
+        if CFStringGetCString(
+            ptr,
+            buf.as_mut_ptr(),
+            buf.len() as isize,
+            K_CF_STRING_ENCODING_UTF8,
+        ) {
+            Some(CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+        } else {
+            None
+        }
+    }
+
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+    const K_CF_NUMBER_SINT32_TYPE: isize = 3;
+
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(
+            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            0,
+        );
+        if list.is_null() {
+            return None;
+        }
+        let _guard = CfGuard(list);
+        let count = CFArrayGetCount(list);
+        for idx in 0..count {
+            let dict = CFArrayGetValueAtIndex(list, idx);
+            if dict.is_null() {
+                continue;
+            }
+            let layer_val = CFDictionaryGetValue(dict, kCGWindowLayer);
+            if layer_val.is_null() {
+                continue;
+            }
+            let mut layer: i32 = -1;
+            if !CFNumberGetValue(
+                layer_val,
+                K_CF_NUMBER_SINT32_TYPE,
+                (&mut layer as *mut i32).cast::<c_void>(),
+            ) || layer != 0
+            {
+                continue;
+            }
+
+            let owner_val = CFDictionaryGetValue(dict, kCGWindowOwnerName);
+            let Some(process_name) = cf_string_to_rust(owner_val) else {
+                continue;
+            };
+            if process_name.trim().is_empty() {
+                continue;
+            }
+
+            let title_val = CFDictionaryGetValue(dict, kCGWindowName);
+            let title = cf_string_to_rust(title_val).unwrap_or_default();
+
+            let pid_val = CFDictionaryGetValue(dict, kCGWindowOwnerPID);
+            let mut pid_i32: i32 = 0;
+            let pid = if !pid_val.is_null()
+                && CFNumberGetValue(
+                    pid_val,
+                    K_CF_NUMBER_SINT32_TYPE,
+                    (&mut pid_i32 as *mut i32).cast::<c_void>(),
+                )
+                && pid_i32 > 0
+            {
+                pid_i32 as u32
+            } else {
+                0
+            };
+
+            return Some(ForegroundWindowInfo {
+                title,
+                process_name,
+                pid,
+            });
+        }
+        None
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn query_foreground_window() -> Option<ForegroundWindowInfo> {
     None
 }

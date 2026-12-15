@@ -437,13 +437,32 @@ fn run_capture_thread(shared: Arc<AudioShared>) {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let mut macos_desktop_stream = match process_loopback::start_macos_desktop_audio_stream(shared.clone()) {
+        Ok((stream, label)) => {
+            info!("ScreenCaptureKit Desktop Loopback active: {label}");
+            mark_channel_status(&shared, "desktop", &label, true);
+            Some(stream)
+        }
+        Err(err) => {
+            warn!("ScreenCaptureKit desktop audio unavailable: {err}");
+            mark_channel_status(
+                &shared,
+                "desktop",
+                "Grant Screen Recording Permission",
+                false,
+            );
+            None
+        }
+    };
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
-        info!("Desktop loopback audio deferred to Cross-Platform Phase 2 (ScreenCaptureKit / PipeWire)");
+        info!("Desktop loopback audio deferred to Cross-Platform Phase 4 (PipeWire)");
         mark_channel_status(
             &shared,
             "desktop",
-            "Desktop Audio (Phase 2 ScreenCaptureKit/PipeWire)",
+            "Desktop Audio (Phase 4 PipeWire)",
             false,
         );
     }
@@ -478,6 +497,11 @@ fn run_capture_thread(shared: Arc<AudioShared>) {
 
     while !shared.stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(40));
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(stream) = macos_desktop_stream.take() {
+        let _ = stream.stop_capture();
     }
 
     drop(streams);

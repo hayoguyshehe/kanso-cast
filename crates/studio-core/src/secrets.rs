@@ -4,11 +4,17 @@ use core_types::StudioProfile;
 use tracing::warn;
 
 pub const DPAPI_PREFIX: &str = "dpapi:v1:";
+pub const KEYCHAIN_PREFIX: &str = "keychain:v1:";
+#[cfg(target_os = "macos")]
+const KEYCHAIN_SERVICE: &str = "dev.kansocast.studio";
 
-/// Encrypts a secret string at rest using Windows DPAPI (`CryptProtectData`).
-/// Returns plaintext unchanged if empty, already encrypted, or on non-Windows OS.
+/// Encrypts a secret string at rest using Windows DPAPI (`CryptProtectData`) or macOS Keychain.
+/// Returns plaintext unchanged if empty, already protected, or on Linux Phase 4 fallback.
 pub fn protect_secret(plaintext: &str) -> String {
-    if plaintext.is_empty() || plaintext.starts_with(DPAPI_PREFIX) {
+    if plaintext.is_empty()
+        || plaintext.starts_with(DPAPI_PREFIX)
+        || plaintext.starts_with(KEYCHAIN_PREFIX)
+    {
         return plaintext.to_string();
     }
     #[cfg(target_os = "windows")]
@@ -21,15 +27,43 @@ pub fn protect_secret(plaintext: &str) -> String {
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        match keychain_protect(plaintext) {
+            Ok(account) => format!("{KEYCHAIN_PREFIX}{account}"),
+            Err(err) => {
+                warn!("macOS Keychain unavailable ({err}); storing secret unencrypted");
+                plaintext.to_string()
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         plaintext.to_string()
     }
 }
 
-/// Decrypts a DPAPI-protected secret string. Plaintext values without the `dpapi:v1:`
+/// Decrypts a DPAPI- or Keychain-protected secret string. Plaintext values without a protected
 /// prefix are returned verbatim to preserve backward compatibility with existing profiles.
 pub fn unprotect_secret(stored: &str) -> String {
+    if let Some(account) = stored.strip_prefix(KEYCHAIN_PREFIX) {
+        #[cfg(target_os = "macos")]
+        {
+            return match keychain_unprotect(account.trim()) {
+                Ok(plain) => plain,
+                Err(err) => {
+                    warn!("Failed to read secret from macOS Keychain: {err}");
+                    String::new()
+                }
+            };
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = account;
+            warn!("Cannot read macOS Keychain secret on non-macOS host");
+            return String::new();
+        }
+    }
     let Some(b64_payload) = stored.strip_prefix(DPAPI_PREFIX) else {
         return stored.to_string();
     };
@@ -215,6 +249,42 @@ fn dpapi_unprotect(cipher: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn keychain_account_for(plaintext: &str) -> String {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::digest(plaintext.as_bytes());
+    let mut hex = String::with_capacity(19);
+    hex.push_str("kc-");
+    for byte in &digest[..8] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_protect(plaintext: &str) -> Result<String, String> {
+    let account = keychain_account_for(plaintext);
+    security_framework::passwords::set_generic_password(
+        KEYCHAIN_SERVICE,
+        &account,
+        plaintext.as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(account)
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_unprotect(account: &str) -> Result<String, String> {
+    if account.is_empty() {
+        return Err("empty Keychain account reference".to_string());
+    }
+    let bytes = security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, account)
+        .map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,7 +298,22 @@ mod tests {
             assert!(encrypted.starts_with(DPAPI_PREFIX));
             assert!(!encrypted.contains(secret));
         }
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(account) = encrypted.strip_prefix(KEYCHAIN_PREFIX) {
+                assert!(!encrypted.contains(secret));
+                assert_eq!(unprotect_secret(&encrypted), secret);
+                let _ = security_framework::passwords::delete_generic_password(
+                    KEYCHAIN_SERVICE,
+                    account,
+                );
+                return;
+            }
+        }
         assert_eq!(unprotect_secret(&encrypted), secret);
+
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(unprotect_secret("keychain:v1:kc-deadbeef"), "");
 
         // Legacy plaintext profiles load seamlessly
         assert_eq!(unprotect_secret("legacy-plain-key"), "legacy-plain-key");

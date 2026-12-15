@@ -1,37 +1,54 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::mpsc;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::Arc;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::thread::{self, JoinHandle};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::time::Duration;
 
 use anyhow::Result;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use anyhow::anyhow;
 use core_types::WebcamDeviceInfo;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use nokhwa::pixel_format::RgbAFormat;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use nokhwa::Camera;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use tracing::{info, warn};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::CapturedFrame;
 use crate::LatestFrameSlot;
 
-/// Enumerates connected webcams / video capture devices using Windows Media Foundation.
 #[cfg(windows)]
+const WEBCAM_BACKEND: ApiBackend = ApiBackend::MediaFoundation;
+#[cfg(target_os = "macos")]
+const WEBCAM_BACKEND: ApiBackend = ApiBackend::AVFoundation;
+
+#[cfg(target_os = "macos")]
+fn ensure_avfoundation_init() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        nokhwa::nokhwa_initialize(|granted| {
+            info!("AVFoundation webcam authorization status: {granted}");
+        });
+    });
+}
+
+/// Enumerates connected webcams / video capture devices (Media Foundation on Windows, AVFoundation on macOS).
+#[cfg(any(windows, target_os = "macos"))]
 pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
-    match nokhwa::query(ApiBackend::MediaFoundation) {
+    #[cfg(target_os = "macos")]
+    ensure_avfoundation_init();
+    match nokhwa::query(WEBCAM_BACKEND) {
         Ok(infos) => infos
             .into_iter()
             .enumerate()
@@ -55,15 +72,15 @@ pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
     }
 }
 
-/// Active Media Foundation webcam capture session writing RGBA8 frames into `LatestFrameSlot`.
-#[cfg(windows)]
+/// Active webcam capture session writing RGBA8 frames into `LatestFrameSlot`.
+#[cfg(any(windows, target_os = "macos"))]
 pub struct WebcamSession {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     slot: LatestFrameSlot,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl WebcamSession {
     pub fn start(device_index: usize, slot: LatestFrameSlot) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -151,15 +168,17 @@ impl WebcamSession {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Drop for WebcamSession {
     fn drop(&mut self) {
         self.stop_inner();
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn open_camera_with_fallback(device_index: usize) -> Result<Camera> {
+    #[cfg(target_os = "macos")]
+    ensure_avfoundation_init();
     let idx = CameraIndex::Index(device_index as u32);
     let requests = [
         RequestedFormat::new::<RgbAFormat>(RequestedFormatType::Closest(
@@ -171,32 +190,36 @@ fn open_camera_with_fallback(device_index: usize) -> Result<Camera> {
 
     let mut last_err = String::new();
     for req in requests {
-        match Camera::with_backend(idx.clone(), req, ApiBackend::MediaFoundation) {
+        match Camera::with_backend(idx.clone(), req, WEBCAM_BACKEND) {
             Ok(cam) => return Ok(cam),
             Err(err) => last_err = err.to_string(),
         }
     }
 
+    #[cfg(windows)]
+    let backend_label = "MediaFoundation";
+    #[cfg(target_os = "macos")]
+    let backend_label = "AVFoundation";
     Err(anyhow!(
-        "Could not initialize MediaFoundation webcam #{device_index}: {last_err}"
+        "Could not initialize {backend_label} webcam #{device_index}: {last_err}"
     ))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn list_webcams() -> Vec<WebcamDeviceInfo> {
     Vec::new()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub struct WebcamSession {
     slot: LatestFrameSlot,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl WebcamSession {
     pub fn start(_device_index: usize, _slot: LatestFrameSlot) -> Result<Self> {
         Err(anyhow::anyhow!(
-            "Webcam capture on macOS/Linux lands in Cross-Platform Phase 2 (AVFoundation / V4L2)"
+            "Webcam capture on Linux lands in Cross-Platform Phase 4 (V4L2)"
         ))
     }
 

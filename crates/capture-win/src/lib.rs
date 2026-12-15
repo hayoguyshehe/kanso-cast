@@ -5,12 +5,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use anyhow::Result;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use anyhow::anyhow;
 use arc_swap::ArcSwapOption;
 use core_types::CaptureTargetKind;
+#[cfg(target_os = "macos")]
+use screencapturekit::cm::{CMSampleBufferExt, CMTime};
+#[cfg(target_os = "macos")]
+use screencapturekit::cv::CVPixelBufferLockFlags;
+#[cfg(target_os = "macos")]
+use screencapturekit::prelude::*;
 #[cfg(windows)]
-use tracing::{debug, info, warn};
+use tracing::debug;
+#[cfg(any(windows, target_os = "macos"))]
+use tracing::{info, warn};
 #[cfg(windows)]
 use windows_capture::{
     capture::{CaptureControl, Context, GraphicsCaptureApiHandler},
@@ -305,23 +313,23 @@ impl Drop for WgcSession {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
     vec![CaptureTargetKind::Monitor {
         index: 0,
-        name: "Primary Display (Phase 2 ScreenCaptureKit/PipeWire)".to_string(),
+        name: "Primary Display (Phase 4 PipeWire/X11)".to_string(),
         width: 1920,
         height: 1080,
         is_primary: true,
     }]
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub struct WgcSession {
     slot: LatestFrameSlot,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl WgcSession {
     pub fn start(
         _target: &CaptureTargetKind,
@@ -330,12 +338,258 @@ impl WgcSession {
         _draw_border: bool,
     ) -> Result<Self> {
         Err(anyhow::anyhow!(
-            "Live display/window capture on macOS/Linux lands in Cross-Platform Phase 2 (ScreenCaptureKit / PipeWire)"
+            "Live display/window capture on Linux lands in Cross-Platform Phase 4 (PipeWire / X11)"
         ))
     }
 
     pub fn stop(self) {
         self.slot.clear();
+    }
+}
+
+/// Converts a strided BGRA8 buffer (such as macOS `CVPixelBuffer` bytes) into tightly packed RGBA8.
+pub fn bgra_strided_to_rgba_packed(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    bytes_per_row: usize,
+) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let row_bytes = width.checked_mul(4)?;
+    if bytes_per_row < row_bytes {
+        return None;
+    }
+    let min_len = (height - 1)
+        .checked_mul(bytes_per_row)?
+        .checked_add(row_bytes)?;
+    if src.len() < min_len {
+        return None;
+    }
+    let mut out = Vec::with_capacity(row_bytes.checked_mul(height)?);
+    for y in 0..height {
+        let start = y * bytes_per_row;
+        let row = &src[start..start + row_bytes];
+        for px in row.chunks_exact(4) {
+            out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(target_os = "macos")]
+fn init_core_graphics_once() {
+    static CG_INIT: std::sync::Once = std::sync::Once::new();
+    CG_INIT.call_once(|| {
+        extern "C" {
+            fn sc_initialize_core_graphics();
+        }
+        unsafe { sc_initialize_core_graphics() };
+    });
+}
+
+/// Enumerates physical displays and visible windows via Apple ScreenCaptureKit.
+#[cfg(target_os = "macos")]
+pub fn list_capture_targets() -> Vec<CaptureTargetKind> {
+    init_core_graphics_once();
+    let mut targets = Vec::new();
+    match SCShareableContent::get() {
+        Ok(content) => {
+            if let Some(snapshot) = content.snapshot() {
+                for (index, d) in snapshot.displays.iter().enumerate() {
+                    let w = d.width.max(1) as u32;
+                    let h = d.height.max(1) as u32;
+                    targets.push(CaptureTargetKind::Monitor {
+                        index,
+                        name: format!("Display {} ({}x{})", index + 1, w, h),
+                        width: w,
+                        height: h,
+                        is_primary: index == 0,
+                    });
+                }
+                for win in &snapshot.windows {
+                    if win.window_layer != 0
+                        || !win.is_on_screen
+                        || win.frame.size.width < 64.0
+                        || win.frame.size.height < 64.0
+                    {
+                        continue;
+                    }
+                    let app_name = win
+                        .owning_app_index
+                        .and_then(|idx| snapshot.applications.get(idx))
+                        .map(|a| a.application_name.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let raw_title = win.title.as_deref().unwrap_or("").trim();
+                    if raw_title.is_empty() && app_name.is_empty() {
+                        continue;
+                    }
+                    let title = if app_name.is_empty() {
+                        raw_title.to_string()
+                    } else if raw_title.is_empty() {
+                        app_name.to_string()
+                    } else {
+                        format!("[{app_name}] {raw_title}")
+                    };
+                    targets.push(CaptureTargetKind::Window {
+                        hwnd: win.window_id as isize,
+                        title,
+                    });
+                }
+            }
+        }
+        Err(err) => {
+            warn!("ScreenCaptureKit target enumeration unavailable: {err}");
+        }
+    }
+    if targets.is_empty() {
+        targets.push(CaptureTargetKind::Monitor {
+            index: 0,
+            name: "Primary Display (Grant Screen Recording Permission)".to_string(),
+            width: 1920,
+            height: 1080,
+            is_primary: true,
+        });
+    }
+    targets
+}
+
+#[cfg(target_os = "macos")]
+struct SckVideoHandler {
+    slot: LatestFrameSlot,
+}
+
+#[cfg(target_os = "macos")]
+impl SCStreamOutputTrait for SckVideoHandler {
+    fn did_output_sample_buffer(&self, sample: CMSampleBuffer, output_type: SCStreamOutputType) {
+        if !matches!(output_type, SCStreamOutputType::Screen) {
+            return;
+        }
+        let Some(pixel_buffer) = sample.pixel_buffer() else {
+            return;
+        };
+        let Ok(guard) = pixel_buffer.lock(CVPixelBufferLockFlags::READ_ONLY) else {
+            return;
+        };
+        let w = guard.width();
+        let h = guard.height();
+        let bpr = guard.bytes_per_row();
+        let Some(src) = (unsafe { guard.as_slice() }) else {
+            return;
+        };
+        if let Some(rgba) = bgra_strided_to_rgba_packed(src, w, h, bpr) {
+            self.slot.store(CapturedFrame {
+                width: w as u32,
+                height: h as u32,
+                rgba,
+                seq: 0,
+            });
+        }
+    }
+}
+
+/// Active macOS ScreenCaptureKit display/window capture session handle.
+#[cfg(target_os = "macos")]
+pub struct WgcSession {
+    stream: Option<SCStream>,
+    slot: LatestFrameSlot,
+}
+
+#[cfg(target_os = "macos")]
+impl WgcSession {
+    pub fn start(
+        target: &CaptureTargetKind,
+        slot: LatestFrameSlot,
+        capture_cursor: bool,
+        _draw_border: bool,
+    ) -> Result<Self> {
+        init_core_graphics_once();
+        let content = SCShareableContent::get().map_err(|e| {
+            anyhow!(
+                "ScreenCaptureKit unavailable (grant Screen Recording permission in System Settings): {e}"
+            )
+        })?;
+
+        let (filter, raw_w, raw_h) = match target {
+            CaptureTargetKind::Monitor { index, .. } => {
+                let displays = content.displays();
+                let display = displays
+                    .get(*index)
+                    .or_else(|| displays.first())
+                    .ok_or_else(|| anyhow!("No ScreenCaptureKit displays available"))?;
+                let filter = SCContentFilter::create()
+                    .with_display(display)
+                    .with_excluding_windows(&[])
+                    .build()
+                    .map_err(|e| anyhow!("SCContentFilter display error: {e}"))?;
+                (filter, display.width(), display.height())
+            }
+            CaptureTargetKind::Window { hwnd, .. } => {
+                let windows = content.windows();
+                let win = windows
+                    .iter()
+                    .find(|w| w.window_id() == (*hwnd as u32))
+                    .ok_or_else(|| anyhow!("Target window (ID {hwnd}) is no longer open"))?;
+                let frame = win.frame();
+                let filter = SCContentFilter::create()
+                    .with_window(win)
+                    .build()
+                    .map_err(|e| anyhow!("SCContentFilter window error: {e}"))?;
+                let w = (frame.size.width.round().max(64.0) as u32).min(3840);
+                let h = (frame.size.height.round().max(64.0) as u32).min(2160);
+                (filter, w, h)
+            }
+        };
+
+        let width = raw_w.max(2) & !1;
+        let height = raw_h.max(2) & !1;
+        let config = SCStreamConfiguration::new()
+            .with_width(width)
+            .with_height(height)
+            .with_pixel_format(PixelFormat::BGRA)
+            .with_shows_cursor(capture_cursor)
+            .with_minimum_frame_interval(&CMTime::new(1, 60))
+            .with_queue_depth(4);
+
+        let mut stream =
+            SCStream::new(&filter, &config).map_err(|e| anyhow!("SCStream::new failed: {e}"))?;
+        stream
+            .add_output_handler(
+                SckVideoHandler { slot: slot.clone() },
+                SCStreamOutputType::Screen,
+            )
+            .map_err(|e| anyhow!("SCStream add_output_handler failed: {e}"))?;
+        stream
+            .start_capture()
+            .map_err(|e| anyhow!("SCStream start_capture failed: {e}"))?;
+
+        info!("ScreenCaptureKit video capture started ({width}x{height})");
+        Ok(Self {
+            stream: Some(stream),
+            slot,
+        })
+    }
+
+    pub fn stop(mut self) {
+        self.stop_inner();
+    }
+
+    fn stop_inner(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            if let Err(err) = stream.stop_capture() {
+                warn!("Error stopping ScreenCaptureKit session: {err}");
+            }
+            self.slot.clear();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for WgcSession {
+    fn drop(&mut self) {
+        self.stop_inner();
     }
 }
 
@@ -418,5 +672,34 @@ mod tests {
     fn webcam_list_runs_without_panicking() {
         let cams = webcam::list_webcams();
         println!("Detected webcams: {:?}", cams);
+    }
+
+    #[test]
+    fn bgra_strided_to_rgba_strips_padding_and_swaps_channels() {
+        // 2x2 pixels, width*4 = 8 bytes, stride = 12 bytes (4 bytes row padding each)
+        let src = vec![
+            10, 20, 30, 255, // (0,0) B,G,R,A
+            40, 50, 60, 128, // (1,0) B,G,R,A
+            99, 99, 99, 99, // row 0 padding
+            1, 2, 3, 200, // (0,1) B,G,R,A
+            4, 5, 6, 100, // (1,1) B,G,R,A
+            88, 88, 88, 88, // row 1 padding
+        ];
+        let packed = bgra_strided_to_rgba_packed(&src, 2, 2, 12).expect("packed rgba");
+        assert_eq!(
+            packed,
+            vec![
+                30, 20, 10, 255, 60, 50, 40, 128, // row 0 R,G,B,A
+                3, 2, 1, 200, 6, 5, 4, 100, // row 1 R,G,B,A
+            ]
+        );
+        assert!(bgra_strided_to_rgba_packed(&src, 0, 2, 12).is_none());
+        assert!(bgra_strided_to_rgba_packed(&src, 2, 2, 4).is_none());
+    }
+
+    #[test]
+    fn list_capture_targets_returns_without_panicking() {
+        let targets = list_capture_targets();
+        assert!(!targets.is_empty());
     }
 }

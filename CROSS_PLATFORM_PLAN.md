@@ -26,11 +26,11 @@
 
 ## 3. Execution Phases (macOS Apple Silicon First -> Linux Next)
 
-1. **Phase 1 — Portability Foundation & Apple Silicon CI (Active):**
+1. **Phase 1 — Portability Foundation & Apple Silicon CI (Completed):**
    - Cross-OS `hide_console_window`, POSIX FIFO audio pipes in `encoder-output`, `VideoToolboxH264` / `VideoToolboxHevc` / `VaapiH264` encoder variants, Homebrew/Unix `ffmpeg` discovery, `#[cfg(windows)]` gating across `capture-win`, `audio-engine`, `kanso-modules`, `studio-core`, plus macOS fonts & `say` TTS.
-   - Verify compilation, real POSIX FIFO encoding, and Metal GPUI binary check on GitHub Actions `macos-latest` (Apple Silicon) alongside existing Windows CI.
-2. **Phase 2 — Native macOS ScreenCaptureKit, AVFoundation & Keychain:**
-   - Real macOS display/window + system audio capture via ScreenCaptureKit, webcam via AVFoundation, Keychain secret storage, and `CGEventTap` global hotkeys / `NSWorkspace` auto-switcher.
+   - Verified compilation, real POSIX FIFO encoding, and Metal GPUI binary check on GitHub Actions `macos-latest` (Apple Silicon) alongside existing Windows CI.
+2. **Phase 2 — Native macOS ScreenCaptureKit, AVFoundation & Keychain (Completed):**
+   - Real macOS display/window + system/per-app audio capture via ScreenCaptureKit, webcam via AVFoundation, Keychain secret storage (`keychain:v1:`), and `CGEventSourceKeyState` global hotkeys / `CGWindowListCopyWindowInfo` auto-switcher.
 3. **Phase 3 — macOS App Bundle & `.dmg` Release CI:**
    - Bundle `KansoCast.app` (`Info.plist`, icon, `runtime/ffmpeg`), generate `KansoCast-v*-macos-arm64.dmg`, and verify Apple Silicon release artifacts on `macos-latest`.
 4. **Phase 4 — Linux Native Backend & `.AppImage` / `.deb` Packaging:**

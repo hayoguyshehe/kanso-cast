@@ -63,17 +63,40 @@ fn hardware_compatibility_matrix_selects_vendor_encoders_and_x264_fallback() {
     );
     assert_eq!(intel_cfg.encoder, VideoEncoderKind::QsvH264);
 
-    // 4. Simulated No-GPU / CPU-Only fallback PC (safe 720p30 x264)
+    // 4. Simulated Apple Silicon Mac (VideoToolbox + Metal)
+    let apple_gpu = GpuInfo {
+        name: "Apple M3 Pro".into(),
+        backend: "Metal".into(),
+        device_type: "IntegratedGpu".into(),
+        driver: "Apple".into(),
+        driver_info: "Metal 3".into(),
+    };
+    let apple_cfg = auto_optimize(
+        Some(&apple_gpu),
+        &[
+            VideoEncoderKind::VideoToolboxH264,
+            VideoEncoderKind::VideoToolboxHevc,
+            VideoEncoderKind::X264,
+        ],
+        dir.clone(),
+    );
+    assert_eq!(apple_cfg.encoder, VideoEncoderKind::VideoToolboxH264);
+    assert_eq!((apple_cfg.width, apple_cfg.height, apple_cfg.fps), (1920, 1080, 60));
+
+    // 5. Simulated No-GPU / CPU-Only fallback PC (safe 720p30 x264)
     let cpu_cfg = auto_optimize(None, &[VideoEncoderKind::X264], dir);
     assert_eq!(cpu_cfg.encoder, VideoEncoderKind::X264);
     assert_eq!((cpu_cfg.width, cpu_cfg.height, cpu_cfg.fps), (1280, 720, 30));
 
-    // 5. Verify FFmpeg CLI arguments across all 5 VideoEncoderKind variants
+    // 6. Verify FFmpeg CLI arguments across all VideoEncoderKind variants
     let cases = [
         (VideoEncoderKind::NvencH264, "h264_nvenc"),
         (VideoEncoderKind::NvencHevc, "hevc_nvenc"),
         (VideoEncoderKind::AmfH264, "h264_amf"),
         (VideoEncoderKind::QsvH264, "h264_qsv"),
+        (VideoEncoderKind::VideoToolboxH264, "h264_videotoolbox"),
+        (VideoEncoderKind::VideoToolboxHevc, "hevc_videotoolbox"),
+        (VideoEncoderKind::VaapiH264, "h264_vaapi"),
         (VideoEncoderKind::X264, "libx264"),
     ];
     for (enc, expected_flag) in cases {
