@@ -1,13 +1,13 @@
 # KansoCast
 
-**Zero-bloat, 100% Pure Rust live streaming & screen recording studio for Windows (native GPUI + wgpu UI).**
+**Zero-bloat, 100% Pure Rust live streaming & screen recording studio for Windows & macOS Apple Silicon (native GPUI + wgpu UI).**
 
 [![Latest Release](https://img.shields.io/github/v/release/hayoguyshehe/kanso-cast?include_prereleases&style=flat-square&color=22d3ee)](https://github.com/hayoguyshehe/kanso-cast/releases)
 [![Release CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml)
 [![Compatibility CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Stack: Pure Rust GPUI + wgpu](https://img.shields.io/badge/Stack-Pure%20Rust%20%E2%80%A2%20GPUI%20%2B%20wgpu-f97316?style=flat-square)](Cargo.toml)
-[![Platform: Windows 10/11 x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-3b82f6?style=flat-square)](https://github.com/hayoguyshehe/kanso-cast/releases)
+[![Platform: Windows x64 • macOS Apple Silicon](https://img.shields.io/badge/Platform-Windows%20x64%20%E2%80%A2%20macOS%20Apple%20Silicon-3b82f6?style=flat-square)](https://github.com/hayoguyshehe/kanso-cast/releases)
 [![GitHub Discussions](https://img.shields.io/github/discussions/hayoguyshehe/kanso-cast?style=flat-square&color=a855f7)](https://github.com/hayoguyshehe/kanso-cast/discussions)
 [![Good First Issues](https://img.shields.io/github/issues/hayoguyshehe/kanso-cast/good%20first%20issue?style=flat-square&color=7057ff&label=good%20first%20issues)](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)
 
@@ -17,7 +17,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 
 ## What is KansoCast?
 
-**KansoCast** is a native Windows desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Every stream key is encrypted locally with **Windows DPAPI** (`CryptProtectData`), and all features remain 100% free under the **MIT License**.
+**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
 
 ---
 
@@ -28,7 +28,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 - [Key Capabilities & Zero-Lock Rust Performance](#key-capabilities--zero-lock-rust-performance)
 - [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
 - [Public Roadmap & How to Contribute](#public-roadmap--how-to-contribute)
-- [Download & Verify (Windows 64-bit Public Beta)](#download--verify-windows-64-bit-public-beta)
+- [Download & Verify (Windows 64-bit & macOS Apple Silicon)](#download--verify-windows-64-bit--macos-apple-silicon)
 - [Build From Source (100% Pure Rust)](#build-from-source-100-pure-rust)
 - [Komunitas Kreator Anti-Toxic (Indonesia & Global)](#komunitas-kreator-anti-toxic-indonesia--global)
 - [License & Voluntary Support](#license--voluntary-support)
@@ -56,9 +56,9 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 | **Dual 16:9 + 9:16 Output** | **Built-in** simultaneous Landscape + Portrait canvas | Requires third-party plugin (Aitum Vertical, etc.) | Built-in Dual Output (higher tiers / subscriptions) |
 | **Creator Tools (VTuber, Chat, Stream Deck, Overlays)** | **17 Zero-Bloat Opt-In Modules** (zero footprint until enabled) | Via external apps & community plugins | Heavily bundled (cloud-connected) |
 | **Telemetry & Account Login** | **Zero telemetry, zero ads, no account login** | Zero telemetry, no account required | Account sign-in & cloud services |
-| **Stream Key Storage Security** | **Encrypted at rest via Windows DPAPI** (`CryptProtectData`) | Plaintext JSON in local profile files | Cloud-synced / account-backed |
+| **Stream Key Storage Security** | **Encrypted at rest via Windows DPAPI / macOS Keychain** | Plaintext JSON in local profile files | Cloud-synced / account-backed |
 | **Plugin Extensibility** | Hot-reloading **Rhai** scripts + fuel-metered **WASM** (`.kansoplugin`) | Native C/C++ DLLs, Lua, Python | Limited app store ecosystem |
-| **Platform Availability** | **Windows 10/11 Public Beta** (Linux/macOS on [roadmap](https://github.com/hayoguyshehe/kanso-cast/issues)) | Mature Windows, macOS, Linux | Windows & macOS |
+| **Platform Availability** | **Windows 10/11 x64 & macOS Apple Silicon (`.dmg`)** (Linux Phase 4 on [roadmap](https://github.com/hayoguyshehe/kanso-cast/issues/5)) | Mature Windows, macOS, Linux | Windows & macOS |
 
 ---
 
@@ -154,9 +154,11 @@ We track active development publicly via GitHub Issues & Milestones so both crea
 
 ---
 
-## Download & Verify (Windows 64-bit Public Beta)
+## Download & Verify (Windows 64-bit & macOS Apple Silicon)
 
-1. Download **`KansoCast-v2.3.0-win64-portable.zip`** (or the CI installer) from [**GitHub Releases**](https://github.com/hayoguyshehe/kanso-cast/releases).
+### Windows 10/11 (x64 Public Beta)
+
+1. Download **`KansoCast-v2.3.0-win64-portable.zip`** (or the CI installer) from [**GitHub Releases**](https://github.com/hayoguyshehe/kanso-cast/releases) / [Actions artifacts](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml).
 2. Verify file integrity in PowerShell against **`SHA256SUMS.txt`**:
    ```powershell
    Get-FileHash .\KansoCast-v2.3.0-win64-portable.zip -Algorithm SHA256
@@ -166,9 +168,24 @@ We track active development publicly via GitHub Issues & Milestones so both crea
 > [!NOTE]
 > **Windows SmartScreen Notice (Early Beta) & SignPath Code Signing:** Early beta binaries are unsigned while SignPath Foundation open-source code signing onboarding is being finalized (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). Windows may show *"Windows protected your PC"*. You can click *More info -> Run anyway*, verify the `SHA256SUMS.txt` digest, or compile `kansocast.exe` yourself from source in 1 command below!
 
+### macOS Apple Silicon (`arm64` — macOS 13+)
+
+1. Download **`KansoCast-v2.3.0-macos-arm64.dmg`** (`kansocast-macos-arm64` artifact on [**Release CI**](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml) or [**GitHub Releases**](https://github.com/hayoguyshehe/kanso-cast/releases)), which bundles `KansoCast.app`, ScreenCaptureKit + VideoToolbox + Metal native backends, and zero-dependency static `ffmpeg`/`ffprobe`.
+2. Verify file integrity in Terminal against **`SHA256SUMS-macos-arm64.txt`**:
+   ```bash
+   shasum -a 256 ./KansoCast-v2.3.0-macos-arm64.dmg
+   ```
+3. Open the `.dmg`, drag **`KansoCast.app`** into **Applications**, and grant Screen & System Audio Recording / Camera / Microphone permissions when prompted.
+   - *Ad-hoc beta Gatekeeper note:* Early beta builds are ad-hoc signed before Apple Developer ID notarization is configured. If macOS says the developer cannot be verified, open **System Settings -> Privacy & Security -> Open Anyway**, or run:
+     ```bash
+     xattr -cr /Applications/KansoCast.app
+     ```
+
 ---
 
 ## Build From Source (100% Pure Rust)
+
+### Windows 10/11 (x64)
 
 Requirements: Rust stable toolchain, Windows 10/11 SDK + MSVC Build Tools, and `ffmpeg.exe` on `PATH` (or `$env:KANSO_FFMPEG_PATH`).
 
@@ -178,6 +195,16 @@ cd kanso-cast
 . .\scripts\env.ps1
 cargo test --workspace -- --test-threads=1
 cargo run --release -p kansocast
+```
+
+### macOS Apple Silicon (`arm64`)
+
+Requirements: Rust stable toolchain, Xcode Command Line Tools, and macOS 13+. `scripts/package-macos.sh` automatically fetches SHA-256-verified static `ffmpeg`/`ffprobe` (`b6.1.1`) and produces `dist/KansoCast.app` + `dist/KansoCast-v2.3.0-macos-arm64.dmg`:
+
+```bash
+git clone https://github.com/hayoguyshehe/kanso-cast.git
+cd kanso-cast
+bash scripts/package-macos.sh
 ```
 
 ---

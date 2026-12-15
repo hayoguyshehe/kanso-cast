@@ -3,7 +3,7 @@
 KansoCast itself is licensed under the **MIT License** ([LICENSE](LICENSE)) and is free of charge for creators and contributors.
 
 ## Embedded & Linked Libraries (Permissive Licenses)
-- **Rust Core Crates:** `gpui` / `wgpu` / `serde` / `tokio` / `windows` / `rhai` / `wasmi` / `cpal` / `sha2` / `zip` / `ureq` / `tungstenite` (MIT / Apache-2.0 dual-licensed).
+- **Rust Core Crates:** `gpui` / `wgpu` / `serde` / `tokio` / `windows` / `screencapturekit` / `security-framework` / `rhai` / `wasmi` / `cpal` / `sha2` / `zip` / `ureq` / `tungstenite` (MIT / Apache-2.0 dual-licensed).
 - **Open-Source Performance & Media Crates:**
   - `mimalloc` (`https://github.com/purpleprotocol/mimalloc_rust` / Microsoft mimalloc, MIT License) — low-fragmentation global memory allocator.
   - `arc-swap` (`https://github.com/vorner/arc-swap`, MIT OR Apache-2.0) — wait-free atomic frame buffer swapping.
@@ -14,10 +14,11 @@ KansoCast itself is licensed under the **MIT License** ([LICENSE](LICENSE)) and 
 - **Audio Noise Suppression:** `nnnoiseless` (BSD-3-Clause).
 - **Icons:** Phosphor Icons (`Phosphor.ttf`, MIT License).
 
-## External Media Runtime (`runtime/ffmpeg.exe`, `runtime/ffprobe.exe`)
-KansoCast spawns `ffmpeg.exe` and `ffprobe.exe` strictly as external CLI subprocesses communicating over OS pipes:
+## External Media Runtime (`runtime/ffmpeg.exe`, `KansoCast.app/Contents/Resources/runtime/ffmpeg`)
+KansoCast spawns `ffmpeg` and `ffprobe` strictly as external CLI subprocesses communicating over OS pipes (Named Pipes on Windows, POSIX FIFOs on macOS/Linux):
 - **Zero Cost / Free Distribution:** Distributing KansoCast with FFmpeg carries **$0 licensing cost**.
-- **License Compliance Options when Redistributing `ffmpeg.exe`:**
+- **macOS Apple Silicon Bundle (`KansoCast.app`):** Bundles unmodified static `darwin-arm64` builds of `ffmpeg` and `ffprobe` from `eugeneware/ffmpeg-static` (`b6.1.1`) alongside verbatim `FFMPEG_LICENSE.txt` and `FFMPEG_README.txt` inside `Contents/Resources/runtime/`.
+- **License Compliance Options when Redistributing `ffmpeg`:**
   1. **LGPL FFmpeg build (recommended for MIT distributions):** Allows bundling FFmpeg alongside MIT binaries cleanly without GPL viral requirements when keeping FFmpeg unmodified and linking/providing LGPL attribution.
   2. **GPL FFmpeg build (e.g., builds compiled with `--enable-gpl --enable-libx264`):** Requires distributing/linking the corresponding FFmpeg source archive (`ffsource` / upstream build commit + build flags) alongside your release notes to satisfy GPLv2/v3 source-availability obligations, while keeping KansoCast's own source code MIT-licensed.
-- Users may also delete `runtime/ffmpeg.exe` and point KansoCast to their own system `ffmpeg` on `PATH`.
+- Users may also delete the bundled `runtime/ffmpeg` binary and point KansoCast to their own system `ffmpeg` on `PATH` (or via `KANSO_FFMPEG_PATH`).

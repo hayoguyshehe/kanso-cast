@@ -18,3 +18,4 @@ toml.workspace = true
 parking_lot.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+dirs = "6"

@@ -1,4 +1,4 @@
-name: macOS Apple Silicon CI (Phase 1 Portability)
+name: macOS Apple Silicon CI
 
 on:
   push:
@@ -21,6 +21,10 @@ jobs:
           FFMPEG_BIN="$(which ffmpeg)"
           echo "KANSO_FFMPEG_PATH=${FFMPEG_BIN}" >> "$GITHUB_ENV"
           "${FFMPEG_BIN}" -version | head -n 1
+      - name: Validate macOS Bundle Plist & Entitlements Templates
+        run: |
+          plutil -lint installer/macos/Info.plist.template
+          plutil -lint installer/macos/entitlements.plist
       - name: Run unit tests across portable crates
         run: |
           cargo test -p core-types -p capture-win -p audio-engine -p plugin-runtime -p kanso-modules -p encoder-output -p studio-core --lib

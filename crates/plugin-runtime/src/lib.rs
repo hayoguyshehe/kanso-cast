@@ -82,41 +82,105 @@ pub struct PluginManager {
     current_plugin_id: Arc<Mutex<String>>,
 }
 
-impl PluginManager {
-    /// Resolves the active `plugins` directory across dev workspace and installed layouts.
-    pub fn resolve_plugins_dir() -> PathBuf {
-        if let Ok(env_dir) = std::env::var("KANSO_PLUGINS_DIR") {
-            let candidate = PathBuf::from(env_dir);
-            if candidate.exists() {
-                return candidate;
-            }
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == ".DS_Store" {
+            continue;
         }
-
-        if let Ok(cwd) = std::env::current_dir() {
-            let direct = cwd.join("plugins");
-            if direct.exists() {
-                return direct;
-            }
+        let src_path = entry.path();
+        let dst_path = dst.join(&name);
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else if file_type.is_file() {
+            fs::copy(&src_path, &dst_path)?;
         }
+    }
+    Ok(())
+}
 
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(exe_dir) = exe.parent() {
-                let beside_exe = exe_dir.join("plugins");
-                if beside_exe.exists() {
-                    return beside_exe;
-                }
-                if let Some(target_dir) = exe_dir.parent() {
-                    if let Some(ws_root) = target_dir.parent() {
-                        let ws_plugins = ws_root.join("plugins");
-                        if ws_plugins.exists() {
-                            return ws_plugins;
+fn seed_bundled_plugins(bundled_dir: &Path, user_dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(user_dir)?;
+    for entry in fs::read_dir(bundled_dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let target_subdir = user_dir.join(entry.file_name());
+        if !target_subdir.exists() {
+            copy_dir_recursive(&entry.path(), &target_subdir)?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_plugins_dir_with(
+    env_dir: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+    exe_path: Option<PathBuf>,
+    user_config_dir: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(candidate) = env_dir {
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+
+    if let Some(cwd) = cwd {
+        let direct = cwd.join("plugins");
+        if direct.exists() {
+            return direct;
+        }
+    }
+
+    if let Some(exe) = exe_path {
+        if let Some(exe_dir) = exe.parent() {
+            let beside_exe = exe_dir.join("plugins");
+            if beside_exe.exists() {
+                return beside_exe;
+            }
+            if let Some(contents_dir) = exe_dir.parent() {
+                let bundled_macos = contents_dir.join("Resources").join("plugins");
+                if bundled_macos.exists() {
+                    if let Some(cfg) = user_config_dir.as_ref() {
+                        let user_plugins = cfg.join("KansoCast").join("plugins");
+                        if seed_bundled_plugins(&bundled_macos, &user_plugins).is_ok() {
+                            return user_plugins;
                         }
+                    }
+                    return bundled_macos;
+                }
+            }
+            if let Some(target_dir) = exe_dir.parent() {
+                if let Some(ws_root) = target_dir.parent() {
+                    let ws_plugins = ws_root.join("plugins");
+                    if ws_plugins.exists() {
+                        return ws_plugins;
                     }
                 }
             }
         }
+    }
 
-        PathBuf::from("plugins")
+    if let Some(cfg) = user_config_dir {
+        return cfg.join("KansoCast").join("plugins");
+    }
+
+    PathBuf::from("plugins")
+}
+
+impl PluginManager {
+    /// Resolves the active `plugins` directory across dev workspace, Windows portable/NSIS, and macOS `.app` bundles.
+    pub fn resolve_plugins_dir() -> PathBuf {
+        resolve_plugins_dir_with(
+            std::env::var("KANSO_PLUGINS_DIR").ok().map(PathBuf::from),
+            std::env::current_dir().ok(),
+            std::env::current_exe().ok(),
+            dirs::config_dir(),
+        )
     }
 
     /// Creates a `PluginManager` and loads every plugin directory inside `dir`.
@@ -1584,6 +1648,62 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].manifest.id, "community.sample-pack");
         assert_eq!(loaded[0].status, PluginStatus::Active);
+
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn resolves_macos_app_bundle_plugins_into_writable_user_dir() {
+        let temp = std::env::temp_dir().join(format!("kanso_macos_plugins_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+
+        let fake_exe = temp.join("KansoCast.app/Contents/MacOS/kansocast");
+        let bundled_live_hud = temp.join("KansoCast.app/Contents/Resources/plugins/live-hud");
+        let empty_cwd = temp.join("empty_cwd");
+        let user_cfg = temp.join("user_cfg");
+
+        fs::create_dir_all(fake_exe.parent().unwrap()).unwrap();
+        fs::write(&fake_exe, b"").unwrap();
+        fs::create_dir_all(&bundled_live_hud).unwrap();
+        fs::create_dir_all(&empty_cwd).unwrap();
+        fs::write(
+            bundled_live_hud.join("plugin.toml"),
+            "id = \"kanso.live-hud\"\nname = \"Live HUD\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+        fs::write(bundled_live_hud.join("main.rhai"), "// bundled\n").unwrap();
+
+        let resolved = super::resolve_plugins_dir_with(
+            None,
+            Some(empty_cwd.clone()),
+            Some(fake_exe.clone()),
+            Some(user_cfg.clone()),
+        );
+        let expected_user_plugins = user_cfg.join("KansoCast").join("plugins");
+        assert_eq!(resolved, expected_user_plugins);
+        assert!(expected_user_plugins.join("live-hud/plugin.toml").exists());
+        assert_eq!(
+            fs::read_to_string(expected_user_plugins.join("live-hud/main.rhai")).unwrap(),
+            "// bundled\n"
+        );
+
+        // User edits in user_plugins must not be overwritten on subsequent launches
+        fs::write(
+            expected_user_plugins.join("live-hud/main.rhai"),
+            "// customized by creator\n",
+        )
+        .unwrap();
+        let resolved_again = super::resolve_plugins_dir_with(
+            None,
+            Some(empty_cwd),
+            Some(fake_exe),
+            Some(user_cfg),
+        );
+        assert_eq!(resolved_again, expected_user_plugins);
+        assert_eq!(
+            fs::read_to_string(expected_user_plugins.join("live-hud/main.rhai")).unwrap(),
+            "// customized by creator\n"
+        );
 
         let _ = fs::remove_dir_all(&temp);
     }

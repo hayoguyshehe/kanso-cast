@@ -19,7 +19,7 @@
 | **FFmpeg Audio IPC Pipe** | `\\.\pipe\kanso_*` (`CreateNamedPipeW`) | POSIX FIFO (`/tmp/kanso_*.fifo` via `libc::mkfifo`) | POSIX FIFO (`/tmp/kanso_*.fifo` via `libc::mkfifo`) |
 | **Hardware Video Encoders** | NVENC, AMF, QSV, `libx264` | **`h264_videotoolbox`**, **`hevc_videotoolbox`**, `libx264` | **`h264_vaapi`**, NVENC, QSV, `libx264` |
 | **System & Per-App Audio** | WASAPI Loopback + Process Loopback | `cpal` CoreAudio + ScreenCaptureKit Audio (no third-party drivers!) | `cpal` PipeWire/ALSA + PipeWire monitor nodes |
-| **Secrets At Rest** | Windows DPAPI (`dpapi:v1:`) | macOS Keychain (`keyring`) | Linux Secret Service (`libsecret` via `keyring`) |
+| **Secrets At Rest** | Windows DPAPI (`dpapi:v1:`) | macOS Keychain (`security-framework`, `keychain:v1:`) | Linux Secret Service (`libsecret` via `keyring`) |
 | **Packaging & Distribution** | `.zip` + NSIS `.exe` installer | `KansoCast.app` + `.dmg` (Apple Silicon `arm64`) | `.AppImage` + `.deb` + `.tar.gz` |
 
 ---
@@ -31,7 +31,8 @@
    - Verified compilation, real POSIX FIFO encoding, and Metal GPUI binary check on GitHub Actions `macos-latest` (Apple Silicon) alongside existing Windows CI.
 2. **Phase 2 — Native macOS ScreenCaptureKit, AVFoundation & Keychain (Completed):**
    - Real macOS display/window + system/per-app audio capture via ScreenCaptureKit, webcam via AVFoundation, Keychain secret storage (`keychain:v1:`), and `CGEventSourceKeyState` global hotkeys / `CGWindowListCopyWindowInfo` auto-switcher.
-3. **Phase 3 — macOS App Bundle & `.dmg` Release CI:**
-   - Bundle `KansoCast.app` (`Info.plist`, icon, `runtime/ffmpeg`), generate `KansoCast-v*-macos-arm64.dmg`, and verify Apple Silicon release artifacts on `macos-latest`.
+3. **Phase 3 — macOS App Bundle & `.dmg` Release CI (Completed):**
+   - Bundle `KansoCast.app` (`Info.plist.template`, `entitlements.plist`, generated `KansoCast.icns`, SHA-256 verified zero-dependency static arm64 `ffmpeg`/`ffprobe`, and writable `~/Library/Application Support/KansoCast/plugins` seeding from read-only `Contents/Resources/plugins`).
+   - Added [`scripts/fetch-macos-ffmpeg.sh`](scripts/fetch-macos-ffmpeg.sh), [`scripts/package-macos.sh`](scripts/package-macos.sh) (`codesign`, `hdiutil create`/`verify`, mounted DMG layout audit, `otool -L` non-Homebrew check), and `macos-arm64-build-and-package` in [`.github/workflows/release.yml`](.github/workflows/release.yml) publishing `KansoCast-v*-macos-arm64.dmg` + `SHA256SUMS-macos-arm64.txt`.
 4. **Phase 4 — Linux Native Backend & `.AppImage` / `.deb` Packaging:**
    - XDG Desktop Portal (`ashpd`) + PipeWire screen/audio capture, X11 fallback, V4L2 webcam, VA-API hardware encoding, Secret Service (`libsecret`), and `ubuntu-latest` `.AppImage` / `.deb` CI builds.

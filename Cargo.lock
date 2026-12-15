@@ -5408,6 +5408,7 @@ version = "2.3.0"
 dependencies = [
  "anyhow",
  "core-types",
+ "dirs",
  "parking_lot",
  "rhai",
  "serde",

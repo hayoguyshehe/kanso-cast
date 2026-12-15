@@ -80,3 +80,51 @@ jobs:
         with:
           name: kansocast-win64-signed
           path: dist/signed/*
+
+  macos-arm64-build-and-package:
+    name: Build & Package macOS Apple Silicon (.app + .dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust Stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache Static arm64 FFmpeg Runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kansocast/ffmpeg-b6.1.1-arm64
+          key: macos-arm64-ffmpeg-b6.1.1
+
+      - name: Fetch & Verify Static Apple Silicon FFmpeg
+        run: |
+          bash scripts/fetch-macos-ffmpeg.sh "$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64"
+          echo "KANSO_MACOS_FFMPEG_DIR=$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64" >> "$GITHUB_ENV"
+          echo "KANSO_FFMPEG_PATH=$HOME/.cache/kansocast/ffmpeg-b6.1.1-arm64/ffmpeg" >> "$GITHUB_ENV"
+
+      - name: Run Apple Silicon Unit Tests
+        run: |
+          cargo test -p core-types -p capture-win -p audio-engine -p plugin-runtime -p kanso-modules -p encoder-output -p studio-core --lib
+
+      - name: Run POSIX FIFO FFmpeg Compatibility Test
+        run: |
+          cargo test -p encoder-output --test compatibility_matrix_test -- --nocapture
+
+      - name: Build & Package KansoCast.app and macOS arm64 .dmg
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: bash scripts/package-macos.sh
+
+      - name: Upload macOS Apple Silicon Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kansocast-macos-arm64
+          path: |
+            dist/KansoCast-v*-macos-arm64.dmg
+            dist/SHA256SUMS-macos-arm64.txt

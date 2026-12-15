@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>KansoCast</string>
+	<key>CFBundleExecutable</key>
+	<string>kansocast</string>
+	<key>CFBundleIconFile</key>
+	<string>KansoCast</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.kansocast.studio</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>KansoCast</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>KansoCast optionally inspects active application windows for the Auto Scene Switcher module.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>KansoCast accesses your camera to capture webcam layers and virtual studio sources.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 KansoCast Open-Source Contributors. MIT License.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>KansoCast uses your local network only when you explicitly enable companion modules such as Touch Stream Deck, Phone Cast, or Multi-Guest Collab.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>KansoCast accesses your microphone for live voice mixing, RNNoise denoising, and stream recording.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>KansoCast uses ScreenCaptureKit to capture displays, application windows, and desktop/per-app audio for live streaming and recording.</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+</dict>
+</plist>

@@ -77,6 +77,18 @@ pub(crate) enum AudioPipeEndpoint {
     Unix(UnixFifoGuard),
 }
 
+/// Locates a bundled `ffmpeg` executable relative to an application executable path
+/// (supports Windows portable/installer layout and macOS `.app/Contents/Resources/runtime`).
+pub fn find_bundled_ffmpeg_for_exe(exe: &Path) -> Option<PathBuf> {
+    let exe_dir = exe.parent()?;
+    let bin_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let mut candidates = vec![exe_dir.join("runtime").join(bin_name), exe_dir.join(bin_name)];
+    if let Some(contents_dir) = exe_dir.parent() {
+        candidates.push(contents_dir.join("Resources").join("runtime").join(bin_name));
+    }
+    candidates.into_iter().find(|p| p.exists())
+}
+
 /// Locates `ffmpeg` across bundled runtime paths, `KANSO_FFMPEG_PATH`, `PATH`, Homebrew, or fallback.
 pub fn find_ffmpeg() -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("KANSO_FFMPEG_PATH") {
@@ -87,18 +99,8 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
     }
 
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let bin_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-            let candidates = [
-                exe_dir.join("runtime").join(bin_name),
-                exe_dir.join(bin_name),
-                exe_dir.join("../Resources/runtime").join(bin_name),
-            ];
-            for bundled in candidates {
-                if bundled.exists() {
-                    return Some(bundled);
-                }
-            }
+        if let Some(bundled) = find_bundled_ffmpeg_for_exe(&exe) {
+            return Some(bundled);
         }
     }
 
@@ -1177,8 +1179,9 @@ pub(crate) fn drain_stderr(stderr: std::process::ChildStderr, last_error: Arc<Mu
 
 #[cfg(test)]
 mod tests {
-    use super::{build_ffmpeg_args_multi, redact_sensitive_urls};
+    use super::{build_ffmpeg_args_multi, find_bundled_ffmpeg_for_exe, find_ffprobe, redact_sensitive_urls};
     use core_types::{InputPixelFormat, RecordingConfig, VideoEncoderKind};
+    use std::fs;
     use std::path::PathBuf;
 
     #[test]
@@ -1226,5 +1229,34 @@ mod tests {
         assert!(srt.contains("streamid=[REDACTED]"));
         assert!(srt.contains("passphrase=[REDACTED]"));
         assert!(srt.contains("latency=200"));
+    }
+
+    #[test]
+    fn resolves_bundled_ffmpeg_and_ffprobe_in_macos_app_bundle_layout() {
+        let temp = std::env::temp_dir().join(format!("kanso_macos_ffmpeg_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+
+        let fake_exe = temp.join("KansoCast.app/Contents/MacOS/kansocast");
+        let runtime_dir = temp.join("KansoCast.app/Contents/Resources/runtime");
+        let ff_bin = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+        let fp_bin = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+        let expected_ffmpeg = runtime_dir.join(ff_bin);
+        let expected_ffprobe = runtime_dir.join(fp_bin);
+
+        fs::create_dir_all(fake_exe.parent().unwrap()).unwrap();
+        fs::create_dir_all(&runtime_dir).unwrap();
+        fs::write(&fake_exe, b"").unwrap();
+        fs::write(&expected_ffmpeg, b"").unwrap();
+        fs::write(&expected_ffprobe, b"").unwrap();
+
+        let resolved = find_bundled_ffmpeg_for_exe(&fake_exe)
+            .expect("bundled ffmpeg in ../Resources/runtime must resolve");
+        assert_eq!(resolved, expected_ffmpeg);
+
+        let resolved_probe = find_ffprobe(Some(&resolved))
+            .expect("sibling ffprobe in ../Resources/runtime must resolve");
+        assert_eq!(resolved_probe, expected_ffprobe);
+
+        let _ = fs::remove_dir_all(&temp);
     }
 }
