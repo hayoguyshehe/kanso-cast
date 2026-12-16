@@ -331,9 +331,9 @@ pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
         },
         ModuleDescriptor {
             id: "mod.overlay-builder".to_string(),
-            name: "Custom Overlay Builder (Manual + AI)".to_string(),
+            name: "19 Free Broadcast Overlay Studios + Editor".to_string(),
             category: ModuleCategory::CreatorAi,
-            summary: "Visual widget designer (Lower Third, Webcam Frame, Goal Bar, Ticker, Clock) with offline presets and optional AI prompt generator.".to_string(),
+            summary: "Includes 19 free editable Broadcast Overlay Studios (Horor, Anti-Mainstream, Hero & Awal), live GPU widget editor, local HTML editor server, and optional AI prompt generator.".to_string(),
             install_state: ModuleInstallState::NotInstalled,
             disk_bytes: 0,
             runtime_assets: vec![],

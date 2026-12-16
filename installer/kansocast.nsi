@@ -26,6 +26,9 @@ Section "KansoCast Core" SEC01
   SetOutPath "$INSTDIR\plugins"
   File /r "..\dist\KansoCast-v${PRODUCT_VERSION}-win64\plugins\*.*"
 
+  SetOutPath "$INSTDIR\templates"
+  File /r "..\dist\KansoCast-v${PRODUCT_VERSION}-win64\templates\*.*"
+
   CreateDirectory "$SMPROGRAMS\KansoCast"
   CreateShortCut "$SMPROGRAMS\KansoCast\KansoCast.lnk" "$INSTDIR\${PRODUCT_EXE}"
   CreateShortCut "$SMPROGRAMS\KansoCast\KansoCast (Safe Mode).lnk" "$INSTDIR\${PRODUCT_EXE}" "--safe-mode"
@@ -40,6 +43,7 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\KansoCast"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\plugins"
+  RMDir /r "$INSTDIR\templates"
   Delete "$INSTDIR\${PRODUCT_EXE}"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\CHANGELOG.md"

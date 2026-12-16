@@ -42,17 +42,21 @@ use encoder_output::{
 use parking_lot::{Mutex, RwLock};
 use plugin_runtime::{load_kansotheme, PluginManager};
 use kanso_modules::{
-    builtin_overlay_presets, compile_to_overlay_batch, default_deck_buttons, generate_pack_with_ai,
-    generate_seo, generate_seo_offline_template, list_media_clips, load_ai_config,
-    parse_model3_json, probe_asio_drivers, save_ai_config, synthesize_windows_tts_48k_stereo,
-    AiByokConfig, AsioDriverInfo, AutoSceneSwitcherService, AutoSubtitleService,
-    BrowserSourceConfig, BrowserSourceService, CastDeviceService, CastStats, ChatConnectorStatus,
-    ClipExportMode, ClipExportRequest, ClipFileEntry, ClipJobStatus, ClipTrimmerService,
-    CubismSdkProbeResult, ForegroundWindowInfo, GuestCollabService, GuestSlotStatus,
-    Live2dHybridService, LiveChatProService, Model3Summary, ModuleManager, PngTuberConfig,
-    PngTuberService, PngTuberState, SceneSwitchRule, SoundPad, SoundboardTtsService,
-    StreamDeckService, SubtitleConfig, SubtitleCue, VirtualCamService, VirtualCamStats,
-    VmcTrackingState, VrmConfig, VrmVtuberService, VtsHotkeyInfo, MAX_GUEST_SLOTS,
+    builtin_overlay_presets, compile_to_overlay_batch, default_deck_buttons,
+    default_user_templates_dir, detect_system_edge_or_chrome, duplicate_html_template,
+    generate_pack_with_ai, generate_seo, generate_seo_offline_template,
+    list_available_html_templates, list_media_clips, load_ai_config, load_overlay_packs_merged,
+    parse_model3_json, probe_asio_drivers, reset_html_template_to_default,
+    resolve_bundled_templates_dir, save_ai_config, save_overlay_packs, seed_html_templates,
+    synthesize_windows_tts_48k_stereo, AiByokConfig, AsioDriverInfo, AutoSceneSwitcherService,
+    AutoSubtitleService, BrowserSourceConfig, BrowserSourceService, CastDeviceService, CastStats,
+    ChatConnectorStatus, ClipExportMode, ClipExportRequest, ClipFileEntry, ClipJobStatus,
+    ClipTrimmerService, CubismSdkProbeResult, ForegroundWindowInfo, GuestCollabService,
+    GuestSlotStatus, HtmlOverlayTemplate, Live2dHybridService, LiveChatProService, Model3Summary,
+    ModuleManager, OverlayTemplateServer, PngTuberConfig, PngTuberService, PngTuberState,
+    SceneSwitchRule, SoundPad, SoundboardTtsService, StreamDeckService, SubtitleConfig,
+    SubtitleCue, VirtualCamService, VirtualCamStats, VmcTrackingState, VrmConfig, VrmVtuberService,
+    VtsHotkeyInfo, MAX_GUEST_SLOTS,
 };
 use tracing::{info, warn};
 
@@ -78,6 +82,28 @@ fn open_folder_in_os(dir: impl AsRef<Path>) {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let _ = Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+fn open_url_in_os(url: &str) {
+    if !url.starts_with("http://127.0.0.1:") {
+        warn!("Blocked opening non-localhost URL: {url}");
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", url]);
+        core_types::hide_console_window(&mut cmd);
+        let _ = cmd.spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("xdg-open").arg(url).spawn();
     }
 }
 
@@ -167,6 +193,7 @@ pub struct StudioController {
     ai_seo_last: RwLock<Option<AiSeoResult>>,
     overlay_packs: RwLock<Vec<CustomOverlayPack>>,
     active_overlay_pack_id: RwLock<Option<String>>,
+    overlay_template_server: Mutex<Option<OverlayTemplateServer>>,
     chat_service: Mutex<Option<LiveChatProService>>,
     subtitle_service: Mutex<Option<AutoSubtitleService>>,
     pngtuber_service: Mutex<Option<PngTuberService>>,
@@ -368,8 +395,9 @@ impl StudioController {
             cast_service: Mutex::new(None),
             ai_config: RwLock::new(ai_config),
             ai_seo_last: RwLock::new(None),
-            overlay_packs: RwLock::new(builtin_overlay_presets()),
+            overlay_packs: RwLock::new(load_overlay_packs_merged(&overlay_packs_file_path())),
             active_overlay_pack_id: RwLock::new(None),
+            overlay_template_server: Mutex::new(None),
             chat_service: Mutex::new(None),
             subtitle_service: Mutex::new(None),
             pngtuber_service: Mutex::new(None),
@@ -2164,6 +2192,16 @@ impl StudioController {
                     .join("config.json");
                 *self.ai_config.write() = load_ai_config(&path);
             }
+            "mod.overlay-builder" => {
+                let mut guard = self.overlay_template_server.lock();
+                if guard.is_none() {
+                    let user_dir = default_user_templates_dir();
+                    let bundled_dir = resolve_bundled_templates_dir();
+                    let srv = OverlayTemplateServer::start(39245, user_dir.clone(), bundled_dir.clone())
+                        .or_else(|_| OverlayTemplateServer::start(0, user_dir, bundled_dir))?;
+                    *guard = Some(srv);
+                }
+            }
             "mod.live-chat-pro" => {
                 let mut guard = self.chat_service.lock();
                 if guard.is_none() {
@@ -2287,6 +2325,9 @@ impl StudioController {
             }
             "mod.overlay-builder" => {
                 *self.active_overlay_pack_id.write() = None;
+                if let Some(mut s) = self.overlay_template_server.lock().take() {
+                    s.stop();
+                }
             }
             "mod.live-chat-pro" => {
                 if let Some(mut c) = self.chat_service.lock().take() {
@@ -2713,6 +2754,124 @@ impl StudioController {
         } else {
             packs.push(pack);
         }
+        let _ = save_overlay_packs(&packs, &overlay_packs_file_path());
+    }
+
+    pub fn reset_overlay_pack_to_default(&self, pack_id: &str) -> Result<CustomOverlayPack> {
+        let builtin = builtin_overlay_presets()
+            .into_iter()
+            .find(|p| p.id == pack_id)
+            .ok_or_else(|| anyhow::anyhow!("Preset bawaan '{pack_id}' tidak ditemukan"))?;
+        self.upsert_overlay_pack(builtin.clone());
+        Ok(builtin)
+    }
+
+    pub fn duplicate_overlay_pack(&self, pack_id: &str) -> Result<CustomOverlayPack> {
+        let src = self
+            .overlay_packs
+            .read()
+            .iter()
+            .find(|p| p.id == pack_id)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("Overlay pack '{pack_id}' tidak ditemukan"))?;
+        let new_id = format!("pack-custom-{}", uuid::Uuid::new_v4().simple());
+        let copy = CustomOverlayPack {
+            id: new_id.clone(),
+            name: format!("{} (Custom)", src.name),
+            author: "Creator".to_string(),
+            widgets: src.widgets,
+        };
+        self.upsert_overlay_pack(copy.clone());
+        self.set_active_overlay_pack(Some(new_id));
+        Ok(copy)
+    }
+
+    pub fn ensure_overlay_template_server(&self) -> Result<String> {
+        if !self.is_module_installed("mod.overlay-builder") {
+            let _ = self.install_module("mod.overlay-builder");
+        } else {
+            self.start_module_runtime("mod.overlay-builder")?;
+        }
+        self.overlay_templates_base_url()
+            .ok_or_else(|| anyhow::anyhow!("Server template overlay lokal tidak berjalan"))
+    }
+
+    pub fn overlay_templates_base_url(&self) -> Option<String> {
+        self.overlay_template_server
+            .lock()
+            .as_ref()
+            .map(OverlayTemplateServer::base_url)
+    }
+
+    pub fn html_overlay_templates(&self) -> Vec<HtmlOverlayTemplate> {
+        let user_dir = default_user_templates_dir();
+        let bundled = resolve_bundled_templates_dir();
+        let _ = seed_html_templates(bundled.as_deref(), &user_dir);
+        list_available_html_templates(&user_dir)
+    }
+
+    pub fn open_overlay_templates_hub(&self) -> Result<String> {
+        let base = self.ensure_overlay_template_server()?;
+        let url = format!("{base}/index.html");
+        open_url_in_os(&url);
+        Ok(url)
+    }
+
+    pub fn open_html_overlay_template(&self, filename: &str) -> Result<String> {
+        let base = self.ensure_overlay_template_server()?;
+        let clean = filename.trim_start_matches('/');
+        let url = format!("{base}/{clean}");
+        open_url_in_os(&url);
+        Ok(url)
+    }
+
+    pub fn open_overlay_templates_folder(&self) {
+        let user_dir = default_user_templates_dir();
+        let bundled = resolve_bundled_templates_dir();
+        let _ = seed_html_templates(bundled.as_deref(), &user_dir);
+        open_folder_in_os(&user_dir);
+    }
+
+    pub fn duplicate_html_overlay_template(
+        &self,
+        filename: &str,
+        custom_label: &str,
+    ) -> Result<HtmlOverlayTemplate> {
+        let user_dir = default_user_templates_dir();
+        let bundled = resolve_bundled_templates_dir();
+        let _ = seed_html_templates(bundled.as_deref(), &user_dir);
+        duplicate_html_template(&user_dir, filename, custom_label)
+    }
+
+    pub fn reset_html_overlay_template(&self, filename: &str) -> Result<()> {
+        let user_dir = default_user_templates_dir();
+        let bundled = resolve_bundled_templates_dir()
+            .ok_or_else(|| anyhow::anyhow!("Folder sumber template bawaan tidak ditemukan"))?;
+        reset_html_template_to_default(&bundled, &user_dir, filename)
+    }
+
+    pub fn apply_html_template_to_browser_source(
+        &self,
+        filename: &str,
+        _title: &str,
+    ) -> Result<String> {
+        let base = self.ensure_overlay_template_server()?;
+        let clean = filename.trim_start_matches('/');
+        let url = format!("{base}/{clean}");
+        if !self.is_module_installed("mod.browser-source") {
+            self.install_module("mod.browser-source")?;
+        } else {
+            self.start_module_runtime("mod.browser-source")?;
+        }
+        let cfg = BrowserSourceConfig {
+            url: url.clone(),
+            width: 1280,
+            height: 720,
+            refresh_ms: 1500,
+            use_headless_browser: detect_system_edge_or_chrome().is_some(),
+        };
+        self.browser_source_set_config(cfg);
+        Ok(url)
     }
 
     pub fn generate_overlay_with_ai(&self, prompt: &str) -> Result<CustomOverlayPack> {
@@ -2988,6 +3147,7 @@ impl StudioController {
         self.save_profile();
         self.stop_module_runtime("mod.stream-deck");
         self.stop_module_runtime("mod.cast-device");
+        self.stop_module_runtime("mod.overlay-builder");
         self.stop_module_runtime("mod.live-chat-pro");
         self.stop_module_runtime("mod.auto-subtitle");
         self.stop_module_runtime("mod.pngtuber");
@@ -3037,6 +3197,13 @@ fn profile_file_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("KansoCast")
         .join("profile.json")
+}
+
+fn overlay_packs_file_path() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("KansoCast")
+        .join("overlay_packs.json")
 }
 
 fn profiles_dir() -> PathBuf {

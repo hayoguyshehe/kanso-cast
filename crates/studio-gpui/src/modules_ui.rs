@@ -495,6 +495,49 @@ fn render_ai_seo(app: &KansoCastApp, t: &ThemeTokens, cx: &mut Context<KansoCast
     card
 }
 
+fn get_or_default_active_pack(app: &KansoCastApp) -> (String, core_types::CustomOverlayPack) {
+    let packs = app.controller.overlay_packs();
+    let pid = app
+        .controller
+        .active_overlay_pack_id()
+        .unwrap_or_else(|| "pack-custom".to_string());
+    let pack = packs
+        .into_iter()
+        .find(|p| p.id == pid)
+        .unwrap_or(core_types::CustomOverlayPack {
+            id: pid.clone(),
+            name: "Custom Pack".to_string(),
+            author: "Creator".to_string(),
+            widgets: Vec::new(),
+        });
+    (pid, pack)
+}
+
+fn sync_widget_inputs_from_pack(
+    app: &mut KansoCastApp,
+    pack_id: &str,
+    widget_idx: usize,
+) {
+    if let Some(pack) = app
+        .controller
+        .overlay_packs()
+        .into_iter()
+        .find(|p| p.id == pack_id)
+    {
+        if pack.widgets.is_empty() {
+            app.selected_overlay_widget_idx = 0;
+            app.inputs.clear_key("ovl.w_title");
+            app.inputs.clear_key("ovl.w_subtitle");
+        } else {
+            let idx = widget_idx.min(pack.widgets.len() - 1);
+            app.selected_overlay_widget_idx = idx;
+            let w = &pack.widgets[idx];
+            app.inputs.set("ovl.w_title", w.title.clone());
+            app.inputs.set("ovl.w_subtitle", w.subtitle.clone());
+        }
+    }
+}
+
 fn render_overlay_builder(
     app: &KansoCastApp,
     t: &ThemeTokens,
@@ -502,33 +545,397 @@ fn render_overlay_builder(
 ) -> Div {
     let packs = app.controller.overlay_packs();
     let active_id = app.controller.active_overlay_pack_id();
+    let templates = app.controller.html_overlay_templates();
+    let active_cat = app.overlay_template_category.as_ref();
+    let dup_label = app.inputs.value("ovl.dup_name", "");
+    let base_url_opt = app.controller.overlay_templates_base_url();
+
     let mut card = studio_card(t, Some(t.accent2))
-        .child(render_text_input(
-            "ovl-ai-prompt",
-            "ovl.prompt",
-            "Deskripsi overlay (mis: tema cyberpunk neon)",
-            "Minimalis pastel pink streamer",
-            false,
-            app,
-            t,
-            cx,
-        ))
+        // --- Section A: 19 Free Editable HTML Broadcast Studios ---
         .child(
             div()
                 .flex()
                 .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.text)
+                        .child("19 Template Studio Gratis (Editable)"),
+                )
+                .child(badge_chip(t, "100% Free", t.ok, true)),
+        )
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(t.muted)
+                .child(
+                    base_url_opt
+                        .map(|u| format!("Server Studio Aktif: {u}/index.html"))
+                        .unwrap_or_else(|| {
+                            "Edit di Studio HTML (browser) atau langsung ubah widget native di bawah.".to_string()
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
                 .gap_1p5()
                 .child(
-                    cta_button("ovl-gen-ai", t, icons::MAGIC_WAND, "Buat Overlay", t.accent2)
-                        .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let prompt = this.inputs.value("ovl.prompt", "Cyber Neon Pack");
-                            match this.controller.generate_overlay_with_ai(&prompt) {
-                                Ok(p) => this.status_toast = Some((true, format!("Overlay '{}' aktif", p.name))),
-                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                    cta_button(
+                        "ovl-open-hub",
+                        t,
+                        icons::GLOBE,
+                        "Buka Hub (19 Studio)",
+                        t.accent2,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        match this.controller.open_overlay_templates_hub() {
+                            Ok(url) => {
+                                this.status_toast = Some((true, format!("Hub 19 Template dibuka: {url}")));
                             }
-                            cx.notify();
-                        })),
+                            Err(err) => {
+                                this.status_toast = Some((false, err.to_string()));
+                            }
+                        }
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_icon_button(
+                        "ovl-open-tpl-dir",
+                        t,
+                        icons::FOLDER_OPEN,
+                        "Folder HTML",
+                        false,
+                        t.accent,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.controller.open_overlay_templates_folder();
+                        this.status_toast = Some((true, "Folder template editable dibuka".into()));
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(render_text_input(
+            "ovl-dup-name-inp",
+            "ovl.dup_name",
+            "Nama salinan kustom (opsional saat klik Duplikat)",
+            "",
+            false,
+            app,
+            t,
+            cx,
+        ));
+
+    // Category filter tabs
+    let mut cat_row = div().flex().flex_row().flex_wrap().gap_1();
+    for (c_idx, cat) in ["Semua", "Horor", "Anti-Mainstream", "Hero & Awal", "Custom"]
+        .into_iter()
+        .enumerate()
+    {
+        let is_sel = active_cat == cat;
+        cat_row = cat_row.child(
+            pill_button(
+                SharedString::from(format!("ovl-cat-{c_idx}")),
+                t,
+                cat,
+                is_sel,
+                t.accent2,
+            )
+            .px_2()
+            .py_0p5()
+            .text_size(px(10.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.overlay_template_category = SharedString::from(cat);
+                cx.notify();
+            })),
+        );
+    }
+    card = card.child(cat_row);
+
+    // Filtered scrollable gallery list
+    let filtered: Vec<_> = templates
+        .into_iter()
+        .filter(|tpl| active_cat == "Semua" || tpl.category == active_cat)
+        .collect();
+
+    let mut tpl_scroll = div()
+        .id("ovl-tpl-scroll")
+        .max_h(px(280.0))
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .p_1p5()
+        .bg(t.recessed_bg)
+        .border(px(1.0))
+        .border_color(t.hairline)
+        .rounded(px(t.radius_btn));
+
+    if filtered.is_empty() {
+        tpl_scroll = tpl_scroll.child(
+            div()
+                .p_2()
+                .text_size(px(10.5))
+                .text_color(t.muted)
+                .child("Belum ada template Custom. Klik 'Duplikat' pada template mana saja untuk membuat versi kustom."),
+        );
+    } else {
+        for (idx, tpl) in filtered.into_iter().enumerate() {
+            let swatch = hsla_rgb([tpl.accent_rgba[0], tpl.accent_rgba[1], tpl.accent_rgba[2]]);
+            let f_open = tpl.filename.clone();
+            let f_canvas = tpl.filename.clone();
+            let f_dup = tpl.filename.clone();
+            let f_reset = tpl.filename.clone();
+            let t_open = tpl.title.clone();
+            let t_canvas = tpl.title.clone();
+            let native_id = tpl.native_preset_id.clone();
+            let is_native_active = active_id.as_deref() == Some(native_id.as_str());
+            let dup_seed = dup_label.clone();
+
+            tpl_scroll = tpl_scroll.child(
+                div()
+                    .w_full()
+                    .p_2()
+                    .bg(t.bg_panel)
+                    .border(px(1.0))
+                    .border_color(if is_native_active { t.accent2 } else { t.hairline })
+                    .rounded(px(t.radius_btn))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(div().w(px(9.0)).h(px(9.0)).rounded_full().bg(swatch))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(t.text)
+                                            .truncate()
+                                            .child(tpl.title),
+                                    ),
+                            )
+                            .child(badge_chip(
+                                t,
+                                if tpl.is_builtin { tpl.category } else { "Custom".to_string() },
+                                swatch,
+                                false,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.5))
+                            .text_color(t.muted)
+                            .child(tpl.summary),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                pill_icon_button(
+                                    SharedString::from(format!("ovl-tpl-edit-{idx}")),
+                                    t,
+                                    icons::ARROW_SQUARE_OUT,
+                                    "Edit Studio",
+                                    false,
+                                    t.accent,
+                                )
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.controller.open_html_overlay_template(&f_open) {
+                                        Ok(u) => {
+                                            this.status_toast = Some((true, format!("Studio '{t_open}' dibuka ({u})")));
+                                        }
+                                        Err(e) => {
+                                            this.status_toast = Some((false, e.to_string()));
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .when(tpl.is_builtin, |el| {
+                                el.child(
+                                    pill_button(
+                                        SharedString::from(format!("ovl-tpl-native-{idx}")),
+                                        t,
+                                        "Pakai Native",
+                                        is_native_active,
+                                        t.accent2,
+                                    )
+                                    .px_2()
+                                    .py_0p5()
+                                    .text_size(px(10.0))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.controller.set_active_overlay_pack(Some(native_id.clone()));
+                                        sync_widget_inputs_from_pack(this, &native_id, 0);
+                                        this.status_toast = Some((true, "Overlay native GPU diaktifkan".into()));
+                                        cx.notify();
+                                    })),
+                                )
+                            })
+                            .child(
+                                pill_button(
+                                    SharedString::from(format!("ovl-tpl-canvas-{idx}")),
+                                    t,
+                                    "Ke Canvas",
+                                    false,
+                                    t.ok,
+                                )
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.controller.apply_html_template_to_browser_source(&f_canvas, &t_canvas) {
+                                        Ok(url) => {
+                                            let sid = this.edited_scene_id();
+                                            let already_added = this
+                                                .controller
+                                                .scenes()
+                                                .into_iter()
+                                                .find(|s| s.id == sid)
+                                                .is_some_and(|s| {
+                                                    s.layers.iter().any(|l| {
+                                                        matches!(
+                                                            &l.source_kind,
+                                                            SourceKind::ModuleFeed { module_id, feed_id }
+                                                                if module_id == "mod.browser-source" && feed_id == "web"
+                                                        )
+                                                    })
+                                                });
+                                            if !already_added {
+                                                let lid = KansoCastApp::unique_layer_id("web");
+                                                this.controller.add_layer(
+                                                    &sid,
+                                                    SceneLayer {
+                                                        id: lid.clone(),
+                                                        name: format!("Overlay: {t_canvas}"),
+                                                        source_kind: SourceKind::ModuleFeed {
+                                                            module_id: "mod.browser-source".to_string(),
+                                                            feed_id: "web".to_string(),
+                                                        },
+                                                        enabled: true,
+                                                        visibility: LayerVisibility::Both,
+                                                        landscape: LayerTransform::full_canvas(),
+                                                        portrait: LayerTransform::full_canvas(),
+                                                        filter: LayerFilter::default(),
+                                                    },
+                                                );
+                                                this.selected_layer_id = Some(lid);
+                                            }
+                                            this.status_toast = Some((true, format!("Template HTML '{t_canvas}' aktif di Canvas ({url})")));
+                                        }
+                                        Err(e) => {
+                                            this.status_toast = Some((false, e.to_string()));
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                pill_icon_button(
+                                    SharedString::from(format!("ovl-tpl-dup-{idx}")),
+                                    t,
+                                    icons::COPY,
+                                    "Duplikat",
+                                    false,
+                                    t.muted,
+                                )
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.controller.duplicate_html_overlay_template(&f_dup, &dup_seed) {
+                                        Ok(copy) => {
+                                            this.overlay_template_category = SharedString::from("Custom");
+                                            this.status_toast = Some((true, format!("Salinan '{}' dibuat", copy.filename)));
+                                        }
+                                        Err(e) => {
+                                            this.status_toast = Some((false, e.to_string()));
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .when(tpl.is_builtin, |el| {
+                                el.child(
+                                    pill_icon_button(
+                                        SharedString::from(format!("ovl-tpl-rst-{idx}")),
+                                        t,
+                                        icons::ARROW_CLOCKWISE,
+                                        "Reset",
+                                        false,
+                                        t.warn,
+                                    )
+                                    .px_2()
+                                    .py_0p5()
+                                    .text_size(px(10.0))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        match this.controller.reset_html_overlay_template(&f_reset) {
+                                            Ok(()) => {
+                                                this.status_toast = Some((true, "Template HTML di-reset ke bawaan".into()));
+                                            }
+                                            Err(e) => {
+                                                this.status_toast = Some((false, e.to_string()));
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                                )
+                            }),
+                    ),
+            );
+        }
+    }
+    card = card.child(tpl_scroll);
+
+    // --- Section B: Live In-App Native GPU Widget Editor ---
+    let active_pack = active_id
+        .as_ref()
+        .and_then(|aid| packs.iter().find(|p| &p.id == aid))
+        .cloned();
+
+    card = card
+        .child(div().h(px(1.0)).w_full().bg(t.hairline))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.text)
+                        .child("Editor Widget Native (Live GPU)"),
                 )
                 .child(
                     pill_button("ovl-clear", t, "Matikan", active_id.is_none(), t.muted).on_click(
@@ -540,65 +947,468 @@ fn render_overlay_builder(
                 ),
         )
         .child(
-            pill_button("ovl-add-goal", t, "+ Widget Lower Third Custom", false, t.ok)
-                .w_full()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let pid = this
-                        .controller
-                        .active_overlay_pack_id()
-                        .unwrap_or_else(|| "pack-custom".to_string());
-                    let mut pack = this
-                        .controller
-                        .overlay_packs()
-                        .into_iter()
-                        .find(|p| p.id == pid)
-                        .unwrap_or(core_types::CustomOverlayPack {
-                            id: pid.clone(),
-                            name: "Custom Pack".to_string(),
-                            author: "User".to_string(),
-                            widgets: Vec::new(),
-                        });
-                    pack.widgets.push(OverlayWidget {
-                        id: KansoCastApp::unique_layer_id("ovw"),
-                        label: "Lower Third".to_string(),
-                        kind: OverlayWidgetKind::LowerThird,
-                        x: 0.04,
-                        y: 0.85,
-                        w: 0.36,
-                        h: 0.09,
-                        bg_rgba: [15, 20, 30, 220],
-                        accent_rgba: [244, 114, 182, 255],
-                        text_rgba: [255, 255, 255, 255],
-                        title: "KANSOCAST CREATOR".to_string(),
-                        subtitle: "Live Streaming Sekarang".to_string(),
-                        progress: 1.0,
-                        visible: true,
-                    });
-                    this.controller.upsert_overlay_pack(pack);
-                    this.controller.set_active_overlay_pack(Some(pid));
-                    cx.notify();
-                })),
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    pill_button("ovl-add-lower", t, "+ Lower Third", false, t.ok)
+                        .px_2()
+                        .py_0p5()
+                        .text_size(px(10.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let (pid, mut pack) = get_or_default_active_pack(this);
+                            pack.widgets.push(OverlayWidget {
+                                id: KansoCastApp::unique_layer_id("ovw"),
+                                label: "Lower Third".to_string(),
+                                kind: OverlayWidgetKind::LowerThird,
+                                x: 0.04,
+                                y: 0.85,
+                                w: 0.36,
+                                h: 0.09,
+                                bg_rgba: [15, 20, 30, 220],
+                                accent_rgba: [244, 114, 182, 255],
+                                text_rgba: [255, 255, 255, 255],
+                                title: "KANSOCAST CREATOR".to_string(),
+                                subtitle: "Live Streaming Sekarang".to_string(),
+                                progress: 1.0,
+                                visible: true,
+                            });
+                            let new_idx = pack.widgets.len() - 1;
+                            this.controller.upsert_overlay_pack(pack);
+                            this.controller.set_active_overlay_pack(Some(pid.clone()));
+                            sync_widget_inputs_from_pack(this, &pid, new_idx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    pill_button("ovl-add-goal", t, "+ Goal Bar", false, t.accent)
+                        .px_2()
+                        .py_0p5()
+                        .text_size(px(10.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let (pid, mut pack) = get_or_default_active_pack(this);
+                            pack.widgets.push(OverlayWidget {
+                                id: KansoCastApp::unique_layer_id("ovg"),
+                                label: "Goal Bar".to_string(),
+                                kind: OverlayWidgetKind::GoalBar,
+                                x: 0.03,
+                                y: 0.04,
+                                w: 0.28,
+                                h: 0.055,
+                                bg_rgba: [15, 23, 42, 215],
+                                accent_rgba: [34, 211, 238, 255],
+                                text_rgba: [248, 250, 252, 255],
+                                title: "Follower Goal 70%".to_string(),
+                                subtitle: String::new(),
+                                progress: 0.70,
+                                visible: true,
+                            });
+                            let new_idx = pack.widgets.len() - 1;
+                            this.controller.upsert_overlay_pack(pack);
+                            this.controller.set_active_overlay_pack(Some(pid.clone()));
+                            sync_widget_inputs_from_pack(this, &pid, new_idx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    pill_button("ovl-add-cam", t, "+ Cam Frame", false, t.accent2)
+                        .px_2()
+                        .py_0p5()
+                        .text_size(px(10.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let (pid, mut pack) = get_or_default_active_pack(this);
+                            pack.widgets.push(OverlayWidget {
+                                id: KansoCastApp::unique_layer_id("ovc"),
+                                label: "Webcam Frame".to_string(),
+                                kind: OverlayWidgetKind::WebcamFrame,
+                                x: 0.72,
+                                y: 0.66,
+                                w: 0.25,
+                                h: 0.28,
+                                bg_rgba: [15, 23, 42, 0],
+                                accent_rgba: [52, 211, 153, 255],
+                                text_rgba: [248, 250, 252, 255],
+                                title: "FACECAM".to_string(),
+                                subtitle: String::new(),
+                                progress: 1.0,
+                                visible: true,
+                            });
+                            let new_idx = pack.widgets.len() - 1;
+                            this.controller.upsert_overlay_pack(pack);
+                            this.controller.set_active_overlay_pack(Some(pid.clone()));
+                            sync_widget_inputs_from_pack(this, &pid, new_idx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    pill_button("ovl-add-ticker", t, "+ Ticker", false, t.warn)
+                        .px_2()
+                        .py_0p5()
+                        .text_size(px(10.0))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let (pid, mut pack) = get_or_default_active_pack(this);
+                            pack.widgets.push(OverlayWidget {
+                                id: KansoCastApp::unique_layer_id("ovt"),
+                                label: "Ticker Bar".to_string(),
+                                kind: OverlayWidgetKind::Ticker,
+                                x: 0.10,
+                                y: 0.91,
+                                w: 0.80,
+                                h: 0.055,
+                                bg_rgba: [18, 20, 28, 220],
+                                accent_rgba: [251, 191, 36, 255],
+                                text_rgba: [248, 250, 252, 255],
+                                title: "Selamat datang di live stream! Ramaikan chat~".to_string(),
+                                subtitle: String::new(),
+                                progress: 1.0,
+                                visible: true,
+                            });
+                            let new_idx = pack.widgets.len() - 1;
+                            this.controller.upsert_overlay_pack(pack);
+                            this.controller.set_active_overlay_pack(Some(pid.clone()));
+                            sync_widget_inputs_from_pack(this, &pid, new_idx);
+                            cx.notify();
+                        })),
+                ),
         );
 
+    if let Some(pack) = active_pack {
+        let pack_id = pack.id.clone();
+        let pid_dup = pack_id.clone();
+        let pid_rst = pack_id.clone();
+
+        card = card.child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.accent2)
+                        .child(format!("Aktif: {}", pack.name)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button("ovl-pack-dup", t, "Duplikat Pack", false, t.muted)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.controller.duplicate_overlay_pack(&pid_dup) {
+                                        Ok(c) => {
+                                            sync_widget_inputs_from_pack(this, &c.id, 0);
+                                            this.status_toast = Some((true, format!("Pack '{}' dibuat", c.name)));
+                                        }
+                                        Err(e) => this.status_toast = Some((false, e.to_string())),
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("ovl-pack-rst", t, "Reset Pack", false, t.warn)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match this.controller.reset_overlay_pack_to_default(&pid_rst) {
+                                        Ok(r) => {
+                                            sync_widget_inputs_from_pack(this, &r.id, 0);
+                                            this.status_toast = Some((true, "Pack di-reset ke bawaan".into()));
+                                        }
+                                        Err(e) => this.status_toast = Some((false, e.to_string())),
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        );
+
+        if !pack.widgets.is_empty() {
+            let w_idx = app.selected_overlay_widget_idx.min(pack.widgets.len() - 1);
+            let mut w_pills = div().flex().flex_row().flex_wrap().gap_1();
+            for (wi, w) in pack.widgets.iter().enumerate() {
+                let pid_sel = pack_id.clone();
+                w_pills = w_pills.child(
+                    pill_button(
+                        SharedString::from(format!("ovl-wsel-{wi}")),
+                        t,
+                        format!(
+                            "{}{}",
+                            if w.visible { "" } else { "[Off] " },
+                            w.label
+                        ),
+                        wi == w_idx,
+                        t.accent,
+                    )
+                    .px_2()
+                    .py_0p5()
+                    .text_size(px(10.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        sync_widget_inputs_from_pack(this, &pid_sel, wi);
+                        cx.notify();
+                    })),
+                );
+            }
+            card = card.child(w_pills);
+
+            let sel_w = &pack.widgets[w_idx];
+            let p_save = pack.clone();
+            let p_vis = pack.clone();
+            let p_del = pack.clone();
+            let w_vis_now = sel_w.visible;
+
+            card = card
+                .child(render_text_input(
+                    "ovl-w-title-inp",
+                    "ovl.w_title",
+                    "Judul widget...",
+                    &sel_w.title,
+                    false,
+                    app,
+                    t,
+                    cx,
+                ))
+                .child(render_text_input(
+                    "ovl-w-sub-inp",
+                    "ovl.w_subtitle",
+                    "Subjudul / handle...",
+                    &sel_w.subtitle,
+                    false,
+                    app,
+                    t,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(
+                            pill_icon_button(
+                                "ovl-w-save",
+                                t,
+                                icons::CHECK,
+                                "Simpan Teks",
+                                true,
+                                t.ok,
+                            )
+                            .px_2()
+                            .py_0p5()
+                            .text_size(px(10.0))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let mut next = p_save.clone();
+                                if let Some(w) = next.widgets.get_mut(w_idx) {
+                                    w.title = this.inputs.value("ovl.w_title", &w.title);
+                                    w.subtitle = this.inputs.value("ovl.w_subtitle", &w.subtitle);
+                                }
+                                this.controller.upsert_overlay_pack(next);
+                                this.status_toast = Some((true, "Teks widget diperbarui di GPU canvas".into()));
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_icon_button(
+                                "ovl-w-vis",
+                                t,
+                                if w_vis_now { icons::EYE } else { icons::EYE_SLASH },
+                                if w_vis_now { "Tampil" } else { "Tersembunyi" },
+                                w_vis_now,
+                                t.accent,
+                            )
+                            .px_2()
+                            .py_0p5()
+                            .text_size(px(10.0))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let mut next = p_vis.clone();
+                                if let Some(w) = next.widgets.get_mut(w_idx) {
+                                    w.visible = !w.visible;
+                                }
+                                this.controller.upsert_overlay_pack(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_icon_button(
+                                "ovl-w-del",
+                                t,
+                                icons::TRASH,
+                                "Hapus",
+                                false,
+                                t.danger,
+                            )
+                            .px_2()
+                            .py_0p5()
+                            .text_size(px(10.0))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let mut next = p_del.clone();
+                                if w_idx < next.widgets.len() {
+                                    next.widgets.remove(w_idx);
+                                    let pid = next.id.clone();
+                                    this.controller.upsert_overlay_pack(next);
+                                    sync_widget_inputs_from_pack(this, &pid, w_idx.saturating_sub(1));
+                                    cx.notify();
+                                }
+                            })),
+                        ),
+                );
+
+            // Accent color swatches
+            let mut color_row = div().flex().flex_row().flex_wrap().items_center().gap_1().child(
+                div().text_size(px(10.0)).text_color(t.muted).child("Aksen:"),
+            );
+            for (ci, (cname, rgba)) in [
+                ("Cyan", [34u8, 211, 238, 255]),
+                ("Sakura", [244, 114, 182, 255]),
+                ("Amber", [251, 191, 36, 255]),
+                ("Merah", [244, 63, 94, 255]),
+                ("Hijau", [52, 211, 153, 255]),
+                ("Putih", [248, 250, 252, 255]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let p_col = pack.clone();
+                let swatch_c = hsla_rgb([rgba[0], rgba[1], rgba[2]]);
+                color_row = color_row.child(
+                    pill_button(
+                        SharedString::from(format!("ovl-wcol-{ci}")),
+                        t,
+                        cname,
+                        sel_w.accent_rgba == rgba,
+                        swatch_c,
+                    )
+                    .px_1p5()
+                    .py_0p5()
+                    .text_size(px(9.5))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let mut next = p_col.clone();
+                        if let Some(w) = next.widgets.get_mut(w_idx) {
+                            w.accent_rgba = rgba;
+                        }
+                        this.controller.upsert_overlay_pack(next);
+                        cx.notify();
+                    })),
+                );
+            }
+            card = card.child(color_row);
+
+            // Layout nudges (X, Y, W)
+            let mut pos_row = div().flex().flex_row().flex_wrap().items_center().gap_1().child(
+                div().text_size(px(10.0)).text_color(t.muted).child("Posisi:"),
+            );
+            for (ni, (nlabel, dx, dy, dw)) in [
+                ("X-", -0.02f32, 0.0f32, 0.0f32),
+                ("X+", 0.02, 0.0, 0.0),
+                ("Y-", 0.0, -0.02, 0.0),
+                ("Y+", 0.0, 0.02, 0.0),
+                ("W-", 0.0, 0.0, -0.03),
+                ("W+", 0.0, 0.0, 0.03),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let p_pos = pack.clone();
+                pos_row = pos_row.child(
+                    pill_button(
+                        SharedString::from(format!("ovl-wnudge-{ni}")),
+                        t,
+                        nlabel,
+                        false,
+                        t.accent,
+                    )
+                    .px_1p5()
+                    .py_0p5()
+                    .text_size(px(9.5))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let mut next = p_pos.clone();
+                        if let Some(w) = next.widgets.get_mut(w_idx) {
+                            w.x = (w.x + dx).clamp(0.0, 0.90);
+                            w.y = (w.y + dy).clamp(0.0, 0.92);
+                            w.w = (w.w + dw).clamp(0.08, 0.96);
+                        }
+                        this.controller.upsert_overlay_pack(next);
+                        cx.notify();
+                    })),
+                );
+            }
+            card = card.child(pos_row);
+        }
+    }
+
+    // Quick preset list (compact scrollable)
+    let mut preset_scroll = div()
+        .id("ovl-native-pack-scroll")
+        .max_h(px(110.0))
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_1();
     for (i, p) in packs.into_iter().enumerate() {
         let is_act = active_id.as_deref() == Some(p.id.as_str());
         let pid = p.id.clone();
-        card = card.child(
+        preset_scroll = preset_scroll.child(
             pill_button(
                 SharedString::from(format!("ovl-pack-{i}")),
                 t,
-                format!("{} ({} widget)", p.name, p.widgets.len()),
+                format!("{} ({})", p.name, p.widgets.len()),
                 is_act,
                 t.accent,
             )
-            .w_full()
-            .justify_start()
+            .px_2()
+            .py_0p5()
+            .text_size(px(10.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.controller.set_active_overlay_pack(Some(pid.clone()));
+                sync_widget_inputs_from_pack(this, &pid, 0);
                 cx.notify();
             })),
         );
     }
+    card = card.child(preset_scroll);
+
+    // --- Section C: AI / Offline Prompt Generator ---
+    card = card
+        .child(div().h(px(1.0)).w_full().bg(t.hairline))
+        .child(render_text_input(
+            "ovl-ai-prompt",
+            "ovl.prompt",
+            "Buat preset baru via prompt (mis: tema sakura / cyber neon)",
+            "Minimalis pastel pink streamer",
+            false,
+            app,
+            t,
+            cx,
+        ))
+        .child(
+            cta_button("ovl-gen-ai", t, icons::MAGIC_WAND, "Generate Preset Baru", t.accent2)
+                .w_full()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let prompt = this.inputs.value("ovl.prompt", "Cyber Neon Pack");
+                    match this.controller.generate_overlay_with_ai(&prompt) {
+                        Ok(p) => {
+                            sync_widget_inputs_from_pack(this, &p.id, 0);
+                            this.status_toast = Some((true, format!("Overlay '{}' aktif", p.name)));
+                        }
+                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                    }
+                    cx.notify();
+                })),
+        );
+
     card
 }
 

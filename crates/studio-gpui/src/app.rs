@@ -93,6 +93,8 @@ pub struct KansoCastApp {
     pub show_canvas_handles: bool,
     pub snap_enabled: bool,
     pub active_snap_guides: (Option<f32>, Option<f32>),
+    pub overlay_template_category: SharedString,
+    pub selected_overlay_widget_idx: usize,
 }
 
 impl KansoCastApp {
@@ -201,6 +203,8 @@ impl KansoCastApp {
             armed_action: None,
             shortcuts_open: false,
             active_snap_guides: (None, None),
+            overlay_template_category: SharedString::from("Semua"),
+            selected_overlay_widget_idx: 0,
         };
         app.refresh_preview_if_needed();
         app

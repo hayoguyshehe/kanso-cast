@@ -86,6 +86,7 @@ mkdir -p \
     "$APP_BUNDLE/Contents/MacOS" \
     "$APP_BUNDLE/Contents/Resources/runtime" \
     "$APP_BUNDLE/Contents/Resources/plugins" \
+    "$APP_BUNDLE/Contents/Resources/templates" \
     "$APP_BUNDLE/Contents/Resources/docs"
 
 cp "$BIN_SRC" "$APP_BUNDLE/Contents/MacOS/kansocast"
@@ -107,6 +108,11 @@ chmod +x "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg" "$APP_BUNDLE/Contents/R
 
 cp -R "$ROOT_DIR/plugins/." "$APP_BUNDLE/Contents/Resources/plugins/"
 find "$APP_BUNDLE/Contents/Resources/plugins" -name '.DS_Store' -delete
+
+if [ -d "$ROOT_DIR/templates" ]; then
+    cp -R "$ROOT_DIR/templates/." "$APP_BUNDLE/Contents/Resources/templates/"
+    find "$APP_BUNDLE/Contents/Resources/templates" -name '.DS_Store' -delete
+fi
 
 for doc in README.md CHANGELOG.md LICENSE SECURITY.md CODE_SIGNING_POLICY.md THIRD_PARTY_NOTICES.md ARCHITECTURE.md PLUGIN_SDK.md; do
     if [ -f "$ROOT_DIR/$doc" ]; then
@@ -212,6 +218,8 @@ test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/KansoCast.icns"
 test -x "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/runtime/ffmpeg"
 test -x "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/runtime/ffprobe"
 test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/plugins/live-hud/plugin.toml"
+test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays/index.html"
+test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays/solari_airport_broadcast_studio.html"
 test -L "$VERIFY_MOUNT/Applications"
 
 codesign --verify --deep --strict "$VERIFY_MOUNT/KansoCast.app"

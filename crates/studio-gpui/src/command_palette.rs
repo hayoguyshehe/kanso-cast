@@ -35,6 +35,7 @@ pub enum PaletteAction {
     ToggleMute(String),
     ToggleMicRnnoise,
     OpenDockTab(&'static str),
+    OpenOverlayTemplates,
     OpenOptimizer,
     OpenWizard,
     ExportBackup,
@@ -359,6 +360,13 @@ pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
             action: PaletteAction::OpenDockTab("discover"),
         },
         PaletteCommand {
+            id: "tab-tpl-19".into(),
+            category: "Panel",
+            title: "Buka 19 Template Overlay Broadcast Gratis (Bisa Diedit)".into(),
+            shortcut: "",
+            action: PaletteAction::OpenOverlayTemplates,
+        },
+        PaletteCommand {
             id: "opt".into(),
             category: "Alat",
             title: "Buka Auto-Optimizer Hardware PC".into(),
@@ -644,6 +652,18 @@ pub fn execute_action(
         }
         PaletteAction::OpenDockTab(tab) => {
             app.active_dock_tab = SharedString::from(tab);
+            app.hub_open = true;
+            app.focus_mode = false;
+        }
+        PaletteAction::OpenOverlayTemplates => {
+            if !app.controller.is_module_installed("mod.overlay-builder") {
+                if let Err(err) = app.controller.install_module("mod.overlay-builder") {
+                    app.status_toast = Some((false, err.to_string()));
+                    return;
+                }
+            }
+            app.active_dock_tab = SharedString::from("discover");
+            app.active_module_tab = Some("mod.overlay-builder".to_string());
             app.hub_open = true;
             app.focus_mode = false;
         }

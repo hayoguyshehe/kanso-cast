@@ -34,13 +34,28 @@ impl Default for BrowserSourceConfig {
     }
 }
 
-/// Discovers installed system Microsoft Edge or Google Chrome (zero Chromium binary download).
+/// Discovers installed system Edge, Chrome, Brave, or Chromium (zero bundled Chromium download).
 pub fn detect_system_edge_or_chrome() -> Option<PathBuf> {
+    #[cfg(windows)]
     let candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ];
+    #[cfg(target_os = "macos")]
+    let candidates = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    ];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let candidates = [
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
     ];
     for c in candidates {
         let p = PathBuf::from(c);
@@ -197,6 +212,7 @@ fn render_via_headless_browser(
         "--disable-gpu",
         "--hide-scrollbars",
         "--no-first-run",
+        "--default-background-color=00000000",
         &format!("--window-size={w},{h}"),
         &format!("--screenshot={}", tmp_png.to_string_lossy()),
         cfg.url.trim(),

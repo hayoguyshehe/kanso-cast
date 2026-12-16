@@ -31,6 +31,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'runtime') | Out-
 
 Copy-Item $exeSrc (Join-Path $stageDir 'kansocast.exe')
 Copy-Item -Recurse (Join-Path $root 'plugins') (Join-Path $stageDir 'plugins')
+if (Test-Path (Join-Path $root 'templates')) {
+    Copy-Item -Recurse (Join-Path $root 'templates') (Join-Path $stageDir 'templates')
+}
 foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'THIRD_PARTY_NOTICES.md', 'ARCHITECTURE.md', 'PLUGIN_SDK.md')) {
     $p = Join-Path $root $doc
     if (Test-Path $p) {

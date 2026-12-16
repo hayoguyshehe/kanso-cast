@@ -1,0 +1,1802 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Retro OS Neo-Brutalism Stream Overlay Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800;900&family=Syne:wght@800&display=swap');
+
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #FFF9EB;
+      background-image:
+        linear-gradient(to right, rgba(90, 123, 255, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(90, 123, 255, 0.14) 1px, transparent 1px);
+      background-size: 28px 28px;
+      color: #000000;
+      margin: 0;
+      overflow-x: hidden;
+    }
+
+    .nb-box {
+      background: #FFFDF5;
+      border: 3px solid #000;
+      box-shadow: 6px 6px 0 #000;
+      border-radius: 14px;
+    }
+
+    .nb-btn {
+      border: 3px solid #000;
+      box-shadow: 4px 4px 0 #000;
+      border-radius: 10px;
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .nb-btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 #000; }
+    .nb-btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 #000; }
+
+    .nb-input {
+      background: #FFFFFF;
+      border: 2.5px solid #000;
+      box-shadow: 3px 3px 0 #000;
+      border-radius: 8px;
+      color: #000;
+    }
+    .nb-input:focus { outline: none; background: #FFFBE0; }
+
+    .stage-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border: 4px solid #000;
+      box-shadow: 10px 10px 0 #000;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    .backdrop-checker {
+      background-color: #e4e2d8;
+      background-image:
+        linear-gradient(45deg, #cfccbe 25%, transparent 25%),
+        linear-gradient(-45deg, #cfccbe 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #cfccbe 75%),
+        linear-gradient(-45deg, transparent 75%, #cfccbe 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+    .backdrop-game {
+      background: linear-gradient(135deg, #1b2238 0%, #263154 50%, #141929 100%);
+    }
+    .backdrop-black { background: #101014; }
+
+    .obs-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: top left;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* Blue Graph-Paper Desktop Grid (Direct from Reference Image) */
+    .retro-blue-grid {
+      background-image:
+        linear-gradient(to right, rgba(0, 0, 0, 0.28) 2px, transparent 2px),
+        linear-gradient(to bottom, rgba(0, 0, 0, 0.28) 2px, transparent 2px);
+      background-size: 62px 62px;
+    }
+
+    /* Playful Retro OS Animations */
+    @keyframes marqueeScroll {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    @keyframes floatBob {
+      0%, 100% { transform: translate3d(0, 0, 0) rotate(-2deg); }
+      50% { transform: translate3d(0, -14px, 0) rotate(3deg); }
+    }
+    @keyframes floatBobAlt {
+      0%, 100% { transform: translate3d(0, 0, 0) rotate(4deg); }
+      50% { transform: translate3d(0, -18px, 0) rotate(-4deg); }
+    }
+    @keyframes spinPlayful {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @keyframes loadingPulse {
+      0% { width: 18%; }
+      55% { width: 78%; }
+      85% { width: 92%; }
+      100% { width: 18%; }
+    }
+    @keyframes cursorWander {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      28% { transform: translate3d(95px, -35px, 0) scale(1); }
+      33% { transform: translate3d(95px, -35px, 0) scale(0.84); }
+      38% { transform: translate3d(95px, -35px, 0) scale(1); }
+      72% { transform: translate3d(-65px, 42px, 0) scale(1); }
+      77% { transform: translate3d(-65px, 42px, 0) scale(0.84); }
+      82% { transform: translate3d(-65px, 42px, 0) scale(1); }
+    }
+    @keyframes blinkDot {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.2; }
+    }
+
+    .anim-marquee { display: flex; width: max-content; animation: marqueeScroll 18s linear infinite; will-change: transform; }
+    .anim-bob { animation: floatBob 3.8s ease-in-out infinite; will-change: transform; }
+    .anim-bob-alt { animation: floatBobAlt 4.4s ease-in-out infinite; will-change: transform; }
+    .anim-spin { animation: spinPlayful 15s linear infinite; will-change: transform; }
+    .anim-loadbar { animation: loadingPulse 5.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; will-change: width; }
+    .anim-cursor { animation: cursorWander 6s ease-in-out infinite; will-change: transform; }
+    .anim-blink { animation: blinkDot 1.1s steps(2, start) infinite; }
+
+    #toast { transition: opacity 0.2s ease, transform 0.2s ease; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Studio Header -->
+  <header class="bg-[#FFE135] border-b-4 border-black sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-[#58E893] border-3 border-black flex items-center justify-center font-black text-sm text-black"
+             style="border:3px solid #000; box-shadow: 3px 3px 0 #000;">
+          OS
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-black uppercase tracking-tight text-black leading-tight">
+            Retro OS Neo-Brutalism
+            <span class="text-[11px] font-black px-2 py-0.5 rounded-full bg-[#FF4F79] text-white border-2 border-black ml-1">CUSTOM PACK</span>
+          </h1>
+          <p class="text-xs font-bold text-black/80">Jendela OS Retro • Stiker Pop-Art Melayang • Kursor Hidup • &lt; 22 KB</p>
+        </div>
+      </div>
+
+      <!-- 4 Creative Scenes -->
+      <nav class="flex flex-wrap items-center gap-2" id="sceneTabs" role="tablist">
+        <button data-scene="starting" class="scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-black text-[#FFE135]">
+          1. Starting OS (Hero)
+        </button>
+        <button data-scene="ingame" class="scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-white text-black">
+          2. In-Game Floating HUD
+        </button>
+        <button data-scene="chatting" class="scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-white text-black">
+          3. Just Chatting Desktop
+        </button>
+        <button data-scene="brb" class="scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-white text-black">
+          4. BRB / Popup Cascade
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- Left/Center: 16:9 Live Preview Stage -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-4">
+      <!-- Toolbar -->
+      <div class="nb-box p-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="font-black uppercase text-black">Latar:</span>
+          <div class="inline-flex gap-1.5" id="backdropButtons">
+            <button data-bg="checker" class="bg-btn nb-btn px-2.5 py-1 font-black text-xs bg-[#FFE135] text-black">Transparan</button>
+            <button data-bg="game" class="bg-btn nb-btn px-2.5 py-1 font-black text-xs bg-white text-black">Simulasi Game</button>
+            <button data-bg="black" class="bg-btn nb-btn px-2.5 py-1 font-black text-xs bg-white text-black">Hitam</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="testTransitionBtn" class="nb-btn px-3 py-1.5 text-xs font-black uppercase bg-[#FF4F79] text-white">
+            ⚡ Tes Transisi Stinger
+          </button>
+          <button id="replayAnimBtn" class="nb-btn px-3 py-1.5 text-xs font-black uppercase bg-[#58E893] text-black">
+            ▶ Putar Animasi
+          </button>
+        </div>
+      </div>
+
+      <!-- 16:9 Stage -->
+      <div id="stageWrapper" class="stage-wrapper backdrop-checker">
+        <div id="obsCanvas" class="obs-canvas">
+          <div id="sceneLayer" style="position:absolute;inset:0;z-index:10;"></div>
+          <canvas id="fxCanvas" width="1920" height="1080" style="position:absolute;inset:0;pointer-events:none;z-index:35;"></canvas>
+          <div id="stingerLayer" style="position:absolute;inset:0;pointer-events:none;z-index:50;overflow:hidden;"></div>
+        </div>
+      </div>
+
+      <!-- Export Bar -->
+      <div class="nb-box p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs font-bold text-black">
+          <span class="px-2 py-0.5 rounded bg-black text-[#58E893] font-black mr-1.5">100% VECTOR SVG</span>
+          Super ringan (&lt; 22 KB), tajam di 1080p/4K, langsung pasang di OBS Browser Source.
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="copyHtmlBtn" class="nb-btn px-3 py-2 text-xs font-black uppercase bg-white text-black">
+            Salin HTML
+          </button>
+          <button id="downloadStingerBtn" class="nb-btn px-3.5 py-2 text-xs font-black uppercase bg-[#5A7BFF] text-white">
+            ⚡ Download Stinger
+          </button>
+          <button id="downloadHtmlBtn" class="nb-btn px-4 py-2 text-xs font-black uppercase bg-[#FFE135] text-black">
+            ⬇ Download HTML OBS
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Customizer Panel -->
+    <aside class="lg:col-span-4 xl:col-span-3 nb-box p-4 flex flex-col gap-4 lg:max-h-[calc(100vh-105px)] lg:overflow-y-auto">
+      <div class="pb-2" style="border-bottom: 3px solid #000;">
+        <h2 class="text-sm font-black uppercase text-black">Kustomisasi Retro OS</h2>
+        <p class="text-[11px] font-bold text-black/70">Sesuai referensi gambar + animasi hidup.</p>
+      </div>
+
+      <!-- Color Palettes -->
+      <div>
+        <label class="block text-[11px] font-black uppercase text-black mb-2">Palet Warna</label>
+        <div class="grid grid-cols-1 gap-2" id="themePresets">
+          <button data-theme="kron" class="theme-btn nb-btn flex items-center gap-2 p-2 bg-[#FFE135] text-left text-xs font-black text-black">
+            <span class="flex gap-1"><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#5A7BFF]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#58E893]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#FF4F79]"></i></span>
+            Original Retro OS (Referensi)
+          </button>
+          <button data-theme="candy" class="theme-btn nb-btn flex items-center gap-2 p-2 bg-white text-left text-xs font-black text-black">
+            <span class="flex gap-1"><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#B589FF]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#FFB84D]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#FF5CA8]"></i></span>
+            Candy Pop Lilac
+          </button>
+          <button data-theme="darkacid" class="theme-btn nb-btn flex items-center gap-2 p-2 bg-white text-left text-xs font-black text-black">
+            <span class="flex gap-1"><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#1A1A26]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#C8FF00]"></i><i class="w-3.5 h-3.5 rounded-full border-2 border-black bg-[#00E5FF]"></i></span>
+            Dark Acid OS
+          </button>
+        </div>
+      </div>
+
+      <!-- Transition Style Picker -->
+      <div>
+        <label class="block text-[11px] font-black uppercase text-black mb-2">Gaya Transisi (Stinger)</label>
+        <div class="grid grid-cols-1 gap-1.5" id="stingerPresets">
+          <button data-stinger="shutter" class="stinger-btn nb-btn flex items-center justify-between p-2 bg-[#FF4F79] text-white text-left text-xs font-black">
+            <span>⚡ 1. Diagonal Shutter + Sticker</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-black text-[#FFE135]">PRO</span>
+          </button>
+          <button data-stinger="cascade" class="stinger-btn nb-btn flex items-center justify-between p-2 bg-white text-black text-left text-xs font-black">
+            <span>🪟 2. Virus Cascade + CRT Split</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#58E893] border border-black text-black">OS</span>
+          </button>
+          <button data-stinger="blocks" class="stinger-btn nb-btn flex items-center justify-between p-2 bg-white text-black text-left text-xs font-black">
+            <span>🧱 3. Kinetic Comic Block Slam</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#FFE135] border border-black text-black">POP</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Toggles -->
+      <div class="p-3 bg-[#FFFBE0] border-2 border-black rounded-xl space-y-2" style="box-shadow: 3px 3px 0 #000;">
+        <span class="block text-[11px] font-black uppercase text-black">Efek Interaktif</span>
+        <label class="flex items-center justify-between text-xs font-bold text-black cursor-pointer">
+          <span>↖ Kursor Kartun Hidup</span>
+          <input id="toggleCursor" type="checkbox" checked class="w-4 h-4 accent-black" />
+        </label>
+        <label class="flex items-center justify-between text-xs font-bold text-black cursor-pointer">
+          <span>⚡ Petir Komik Berjalan</span>
+          <input id="toggleLightning" type="checkbox" checked class="w-4 h-4 accent-black" />
+        </label>
+      </div>
+
+      <!-- Inputs -->
+      <div class="space-y-2.5">
+        <div>
+          <label for="inputPill" class="block text-[11px] font-black uppercase text-black mb-1">Label Pill Hijau</label>
+          <input id="inputPill" type="text" value="STREAM OVERLAY" maxlength="24" class="nb-input w-full px-3 py-1.5 text-xs font-black uppercase" />
+        </div>
+        <div>
+          <label for="inputTitle" class="block text-[11px] font-black uppercase text-black mb-1">Judul Utama / Nama</label>
+          <input id="inputTitle" type="text" value="NEO BRUTALISM" maxlength="22" class="nb-input w-full px-3 py-1.5 text-sm font-black uppercase" />
+        </div>
+        <div>
+          <label for="inputMarquee" class="block text-[11px] font-black uppercase text-black mb-1">Teks Ticker Jendela</label>
+          <input id="inputMarquee" type="text" value="NEO BRUTALISM" maxlength="40" class="nb-input w-full px-3 py-1.5 text-xs font-black uppercase" />
+        </div>
+        <div class="grid grid-cols-1 gap-2">
+          <div>
+            <label for="inputTiktok" class="block text-[11px] font-black uppercase text-black mb-1">TikTok</label>
+            <input id="inputTiktok" type="text" value="@retro.live" maxlength="24" class="nb-input w-full px-2.5 py-1 text-xs font-bold" />
+          </div>
+          <div>
+            <label for="inputIg" class="block text-[11px] font-black uppercase text-black mb-1">Instagram</label>
+            <input id="inputIg" type="text" value="@retro.os" maxlength="24" class="nb-input w-full px-2.5 py-1 text-xs font-bold" />
+          </div>
+          <div>
+            <label for="inputYt" class="block text-[11px] font-black uppercase text-black mb-1">YouTube</label>
+            <input id="inputYt" type="text" value="RETRO OS TV" maxlength="24" class="nb-input w-full px-2.5 py-1 text-xs font-bold" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Timer -->
+      <div class="p-3 bg-[#E3FCEF] border-2 border-black rounded-xl space-y-2" style="box-shadow: 3px 3px 0 #000;">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-black uppercase text-black">Countdown Loading</span>
+          <span id="timerReadout" class="font-mono text-xs font-black bg-black text-[#58E893] px-2 py-0.5 rounded">05:00</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input id="inputMinutes" type="number" min="1" max="60" value="5" class="nb-input w-14 px-2 py-1 text-xs font-black text-center font-mono" />
+          <button id="timerToggleBtn" class="nb-btn flex-1 py-1 bg-[#FFE135] text-xs font-black uppercase">Pause</button>
+          <button id="timerResetBtn" class="nb-btn px-2.5 py-1 bg-white text-xs font-black uppercase">Reset</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-black text-[#FFE135] border-3 border-black text-xs font-black uppercase opacity-0 pointer-events-none translate-y-2" style="box-shadow: 5px 5px 0 #58E893;">
+    Notifikasi
+  </div>
+
+  <script>
+    (function () {
+      const THEMES = {
+        kron: {
+          gridBg: '#5A7BFF',
+          cream: '#FFF9EC',
+          yellow: '#FFE135',
+          mint: '#58E893',
+          pink: '#FF4F79',
+          blue: '#5A7BFF',
+          ink: '#000000',
+          textOnCream: '#000000'
+        },
+        candy: {
+          gridBg: '#B589FF',
+          cream: '#FFF9F2',
+          yellow: '#FFB84D',
+          mint: '#7BF1A8',
+          pink: '#FF5CA8',
+          blue: '#70A1FF',
+          ink: '#000000',
+          textOnCream: '#000000'
+        },
+        darkacid: {
+          gridBg: '#1D2238',
+          cream: '#121420',
+          yellow: '#C8FF00',
+          mint: '#00F0FF',
+          pink: '#FF3E9D',
+          blue: '#6D5BFF',
+          ink: '#000000',
+          textOnCream: '#FFFFFF'
+        }
+      };
+
+      const SCENE_ORDER = ['starting', 'ingame', 'chatting', 'brb'];
+
+      const state = {
+        scene: 'starting',
+        themeKey: 'kron',
+        stingerStyle: 'shutter',
+        backdrop: 'checker',
+        pill: 'STREAM OVERLAY',
+        title: 'NEO BRUTALISM',
+        marquee: 'NEO BRUTALISM',
+        tiktok: '@retro.live',
+        ig: '@retro.os',
+        yt: 'RETRO OS TV',
+        cursorOn: true,
+        lightningOn: true,
+        timerSeconds: 300,
+        timerRunning: true,
+        isTransitioning: false
+      };
+
+      const stageWrapper = document.getElementById('stageWrapper');
+      const obsCanvas = document.getElementById('obsCanvas');
+      const sceneLayer = document.getElementById('sceneLayer');
+      const stingerLayer = document.getElementById('stingerLayer');
+      const fxCanvas = document.getElementById('fxCanvas');
+      const fxCtx = fxCanvas.getContext('2d');
+      const timerReadout = document.getElementById('timerReadout');
+      const timerToggleBtn = document.getElementById('timerToggleBtn');
+      const toastEl = document.getElementById('toast');
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function formatTime(sec) {
+        const s = Math.max(0, sec | 0);
+        return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.style.opacity = '1';
+        toastEl.style.transform = 'translateY(0)';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.style.opacity = '0';
+          toastEl.style.transform = 'translateY(8px)';
+        }, 2200);
+      }
+
+      function scaleCanvas() {
+        const rect = stageWrapper.getBoundingClientRect();
+        obsCanvas.style.transform = `scale(${rect.width / 1920})`;
+      }
+
+      // ================================================================
+      // PLAYFUL MEMPHIS-BRUTALIST VECTOR STICKERS (Exact Reference Style!)
+      // ================================================================
+      const SHAPES = {
+        scallop: (fill, size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none">
+            <path d="M60 6 C68 6 72 15 80 17 C88 19 96 14 101 21 C106 28 102 36 106 43 C110 50 118 52 118 60 C118 68 110 70 106 77 C102 84 106 92 101 99 C96 106 88 101 80 103 C72 105 68 114 60 114 C52 114 48 105 40 103 C32 101 24 106 19 99 C14 92 18 84 14 77 C10 70 2 68 2 60 C2 52 10 50 14 43 C18 36 14 28 19 21 C24 14 32 19 40 17 C48 15 52 6 60 6 Z"
+                  fill="${fill}" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+          </svg>`,
+        spikyBurst: (fill, size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 220 220" fill="none">
+            <polygon points="118,8 134,76 206,36 154,104 214,132 146,144 178,208 112,158 70,214 78,142 12,138 72,98 30,36 96,76"
+                     fill="${fill}" stroke="#000" stroke-width="6" stroke-linejoin="miter"/>
+          </svg>`,
+        asterisk: (fill, size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 120 120" fill="none">
+            <g stroke="#000" stroke-width="5" fill="${fill}" stroke-linejoin="round">
+              <rect x="52" y="8" width="16" height="104" rx="8"/>
+              <rect x="52" y="8" width="16" height="104" rx="8" transform="rotate(45 60 60)"/>
+              <rect x="52" y="8" width="16" height="104" rx="8" transform="rotate(90 60 60)"/>
+              <rect x="52" y="8" width="16" height="104" rx="8" transform="rotate(135 60 60)"/>
+            </g>
+            <circle cx="60" cy="60" r="14" fill="${fill}"/>
+          </svg>`,
+        puffyPlus: (fill, size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 130 130" fill="none">
+            <path d="M46 18 C46 8 84 8 84 18 L84 46 L112 46 C122 46 122 84 112 84 L84 84 L84 112 C84 122 46 122 46 112 L46 84 L18 84 C8 84 8 46 18 46 L46 46 Z"
+                  fill="${fill}" stroke="#000" stroke-width="6" stroke-linejoin="round"/>
+          </svg>`,
+        blockL3D: (fill, size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 190 160" fill="none">
+            <!-- 3D extruded yellow L-block from reference -->
+            <polygon points="48,18 96,10 116,24 116,86 172,78 182,138 42,150 28,136" fill="#000" transform="translate(8,8)"/>
+            <polygon points="48,18 96,10 116,24 68,32" fill="#FFF282" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+            <polygon points="96,10 116,24 116,86 96,72" fill="#E6C200" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+            <polygon points="96,72 152,64 172,78 116,86" fill="#FFF282" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+            <polygon points="48,18 96,10 96,72 152,64 152,126 42,140" fill="${fill}" stroke="#000" stroke-width="5" stroke-linejoin="round"/>
+          </svg>`,
+        cursor: (size) => `
+          <svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none">
+            <polygon points="10,6 52,32 32,37 42,56 32,60 22,41 10,52" fill="#FFFFFF" stroke="#000000" stroke-width="4.5" stroke-linejoin="round"/>
+          </svg>`,
+        searchIcon: `
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
+            <circle cx="10.5" cy="10.5" r="6.5"/>
+            <line x1="15.5" y1="15.5" x2="21" y2="21"/>
+          </svg>`
+      };
+
+      // Helper: Retro Monitor Bezel + Blue Graph Grid (Exact Reference Frame)
+      function buildMonitorBackdrop(t) {
+        return `
+          <div style="position:absolute;inset:0;background:${t.cream};padding:36px 52px;">
+            <!-- Diagonal corner perspective lines of retro CRT monitor -->
+            <svg style="position:absolute;inset:0;width:1920px;height:1080px;pointer-events:none;z-index:2;" viewBox="0 0 1920 1080" fill="none">
+              <line x1="0" y1="0" x2="64" y2="48" stroke="#000" stroke-width="5"/>
+              <line x1="1920" y1="0" x2="1856" y2="48" stroke="#000" stroke-width="5"/>
+              <line x1="0" y1="1080" x2="64" y2="1032" stroke="#000" stroke-width="5"/>
+              <line x1="1920" y1="1080" x2="1856" y2="1032" stroke="#000" stroke-width="5"/>
+            </svg>
+            <!-- Inner Curved Blue Grid Screen -->
+            <div class="retro-blue-grid" style="position:relative;width:100%;height:100%;background-color:${t.gridBg};border:6px solid #000;border-radius:42px;overflow:hidden;box-shadow:inset 0 0 0 2px #000;">
+            </div>
+          </div>
+        `;
+      }
+
+      function buildWindowDots(t) {
+        return `
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="width:24px;height:24px;border-radius:50%;background:${t.mint};border:4px solid #000;"></span>
+            <span style="width:24px;height:24px;border-radius:50%;background:${t.blue};border:4px solid #000;"></span>
+            <span style="width:24px;height:24px;border-radius:50%;background:${t.pink};border:4px solid #000;"></span>
+          </div>
+        `;
+      }
+
+      function buildWindowControls() {
+        return `
+          <div style="display:flex;align-items:center;gap:16px;font-weight:900;font-size:26px;color:#000;line-height:1;">
+            <span>—</span><span>▢</span><span>✕</span>
+          </div>
+        `;
+      }
+
+      // ================================================================
+      // 4 CREATIVE RETRO OS NEO-BRUTALISM SCENES
+      // ================================================================
+      function buildSceneMarkup(s, t) {
+        const safePill = escapeHtml(s.pill || 'STREAM OVERLAY').toUpperCase();
+        const safeTitle = escapeHtml(s.title || 'NEO BRUTALISM').toUpperCase();
+        const safeMarquee = escapeHtml(s.marquee || 'NEO BRUTALISM').toUpperCase();
+        const safeTk = escapeHtml(s.tiktok);
+        const safeIg = escapeHtml(s.ig);
+        const safeYt = escapeHtml(s.yt);
+        const marqueeRepeat = Array(8).fill(`${safeMarquee} &nbsp;&nbsp;`).join('');
+        const cursorEl = s.cursorOn
+          ? `<div class="anim-cursor" style="position:absolute;left:1040px;top:760px;z-index:45;pointer-events:none;filter:drop-shadow(5px 5px 0 #000);">${SHAPES.cursor(68)}</div>`
+          : '';
+
+        // 1. STARTING OS HERO (Direct Living Homage to Reference Image!)
+        if (s.scene === 'starting') {
+          return `
+            ${buildMonitorBackdrop(t)}
+
+            <!-- Floating Memphis-Brutalist Shapes Behind & Around Window -->
+            <div class="js-pop anim-bob" style="position:absolute;left:140px;top:68px;width:270px;height:270px;border-radius:50%;background:${t.mint};border:6px solid #000;z-index:5;"></div>
+            <div class="js-pop anim-bob-alt" style="position:absolute;left:85px;top:370px;z-index:8;">${SHAPES.spikyBurst(t.pink, 240)}</div>
+            <div class="js-pop anim-bob" style="position:absolute;right:105px;top:480px;width:290px;height:360px;border-radius:50%;background:${t.pink};border:6px solid #000;z-index:6;"></div>
+
+            <!-- Main Retro OS Browser Window (Exact Reference Architecture) -->
+            <div class="js-center" style="position:absolute;left:285px;top:92px;width:1350px;height:820px;background:${t.cream};border:7px solid #000;border-radius:36px;box-shadow:18px 18px 0 #000;overflow:hidden;z-index:12;display:flex;flex-direction:column;">
+              <!-- Yellow Titlebar -->
+              <div style="height:74px;background:${t.yellow};border-bottom:6px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 34px;">
+                ${buildWindowDots(t)}
+                ${buildWindowControls()}
+              </div>
+
+              <!-- Running Marquee Strip Right Below Titlebar -->
+              <div style="height:46px;background:${t.cream};border-bottom:5px solid #000;display:flex;align-items:center;overflow:hidden;">
+                <div class="anim-marquee" style="font-size:22px;font-weight:900;letter-spacing:2px;color:${t.textOnCream};white-space:nowrap;">
+                  <span>${marqueeRepeat}</span><span>${marqueeRepeat}</span>
+                </div>
+              </div>
+
+              <!-- Inner Window Body -->
+              <div style="flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px 70px 110px;">
+                <!-- Floating Scallop Stickers Inside Left -->
+                <div class="js-pop anim-spin" style="position:absolute;left:82px;top:52px;">${SHAPES.scallop(t.pink, 142)}</div>
+                <div class="js-pop anim-bob" style="position:absolute;left:46px;top:218px;">${SHAPES.scallop(t.yellow, 96)}</div>
+
+                <!-- Retro Search / Status Bar (Top Center-Right) -->
+                <div class="js-pop" style="align-self:flex-end;margin-right:120px;margin-bottom:38px;width:580px;height:66px;background:${t.cream};border:5px solid #000;border-radius:16px;box-shadow:7px 7px 0 #000;display:flex;align-items:center;padding:8px 18px;gap:14px;">
+                  ${SHAPES.searchIcon}
+                  <div style="flex:1;height:36px;border:4px solid #000;border-radius:8px;overflow:hidden;display:flex;background:#000;">
+                    <div class="anim-loadbar" style="height:100%;background:${t.blue};border-right:4px solid #000;"></div>
+                  </div>
+                </div>
+
+                <!-- Mint Green Pill Badge ("STREAM OVERLAY") -->
+                <div class="js-pop" style="background:${t.mint};color:#000;border:6px solid #000;border-radius:26px;box-shadow:8px 8px 0 #000;padding:14px 54px;font-size:58px;font-weight:900;letter-spacing:3px;line-height:1;margin-bottom:24px;">
+                  ${safePill}
+                </div>
+
+                <!-- Giant Chunky Title ("NEO BRUTALISM") -->
+                <div style="font-size:128px;font-weight:900;letter-spacing:3px;color:${t.textOnCream};line-height:1.02;text-align:center;">
+                  ${safeTitle}
+                </div>
+              </div>
+            </div>
+
+            <!-- Overlapping Foreground Stickers Around Window Edges -->
+            <div class="js-pop anim-bob-alt" style="position:absolute;right:150px;top:200px;z-index:22;">${SHAPES.spikyBurst(t.mint, 270)}</div>
+            <div class="js-pop anim-spin" style="position:absolute;left:195px;top:630px;z-index:22;">${SHAPES.asterisk(t.mint, 145)}</div>
+            <div class="js-pop anim-bob" style="position:absolute;left:240px;top:760px;z-index:24;">${SHAPES.blockL3D(t.yellow, 200)}</div>
+            <div class="js-pop anim-bob-alt" style="position:absolute;right:210px;top:760px;z-index:24;">${SHAPES.puffyPlus(t.blue, 165)}</div>
+
+            <!-- Overlapping Mini Coral-Pink LOADING... Pop-Up Window (Bottom Center) -->
+            <div class="js-pop" style="position:absolute;left:675px;bottom:44px;width:570px;background:${t.cream};border:6px solid #000;border-radius:24px;box-shadow:12px 12px 0 #000;overflow:hidden;z-index:28;">
+              <div style="height:48px;background:${t.pink};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 22px;">
+                <div style="display:flex;gap:10px;">
+                  <span style="width:18px;height:18px;border-radius:50%;background:${t.pink};border:3.5px solid #000;"></span>
+                  <span style="width:18px;height:18px;border-radius:50%;background:${t.yellow};border:3.5px solid #000;"></span>
+                  <span style="width:18px;height:18px;border-radius:50%;background:${t.mint};border:3.5px solid #000;"></span>
+                </div>
+                <span style="font-weight:900;font-size:20px;color:#000;">— ✕</span>
+              </div>
+              <div style="padding:18px 34px 22px;display:flex;flex-direction:column;gap:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:24px;color:${t.textOnCream};letter-spacing:1.5px;">
+                  <span>LOADING...</span>
+                  <span id="stageCountdown" style="font-family:monospace;background:${t.yellow};color:#000;border:3px solid #000;padding:2px 12px;border-radius:8px;">${formatTime(s.timerSeconds)}</span>
+                </div>
+                <div style="height:34px;border:4.5px solid #000;border-radius:10px;overflow:hidden;background:#fff;">
+                  <div class="anim-loadbar" style="height:100%;background:${t.pink};border-right:4.5px solid #000;"></div>
+                </div>
+                <div style="display:flex;justify-content:center;margin-top:4px;">
+                  <span style="background:${t.pink};color:#000;border:4px solid #000;border-radius:10px;box-shadow:4px 4px 0 #000;padding:5px 34px;font-weight:900;font-size:19px;letter-spacing:1px;">CANCEL</span>
+                </div>
+              </div>
+            </div>
+
+            ${cursorEl}
+          `;
+        }
+
+        // 2. IN-GAME FLOATING OS HUD (Asymmetric Retro Windows + Stickers — Zero Stiff Bottom Bar!)
+        if (s.scene === 'ingame') {
+          return `
+            <!-- Top-Left Floating OS Brand Window -->
+            <div class="js-pop" style="position:absolute;top:28px;left:32px;width:440px;background:${t.cream};border:5px solid #000;border-radius:20px;box-shadow:9px 9px 0 #000;overflow:hidden;z-index:15;">
+              <div style="height:38px;background:${t.yellow};border-bottom:4px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 16px;">
+                <div style="display:flex;gap:8px;">
+                  <span style="width:14px;height:14px;border-radius:50%;background:${t.mint};border:3px solid #000;"></span>
+                  <span style="width:14px;height:14px;border-radius:50%;background:${t.blue};border:3px solid #000;"></span>
+                  <span style="width:14px;height:14px;border-radius:50%;background:${t.pink};border:3px solid #000;"></span>
+                </div>
+                <span style="font-size:13px;font-weight:900;color:#000;">STREAM.EXE — ✕</span>
+              </div>
+              <div style="padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div style="background:${t.mint};color:#000;border:3.5px solid #000;border-radius:12px;padding:4px 16px;font-size:24px;font-weight:900;box-shadow:4px 4px 0 #000;">
+                  ${safeTitle}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;background:${t.pink};color:#fff;border:3.5px solid #000;border-radius:99px;padding:5px 14px;font-size:15px;font-weight:900;">
+                  <span class="anim-blink" style="width:11px;height:11px;border-radius:50%;background:${t.yellow};border:2px solid #000;"></span>
+                  LIVE
+                </div>
+              </div>
+            </div>
+
+            <!-- Top-Right Retro OS Cam Window + Orbiting Pop Stickers -->
+            <div class="js-pop" style="position:absolute;top:28px;right:42px;width:410px;height:262px;background:rgba(255,255,255,0.06);border:6px solid #000;border-radius:24px;box-shadow:11px 11px 0 #000;z-index:15;">
+              <div style="height:42px;background:${t.pink};border-bottom:5px solid #000;border-radius:17px 17px 0 0;display:flex;align-items:center;justify-content:space-between;padding:0 18px;">
+                <span style="font-size:15px;font-weight:900;color:#000;letter-spacing:1px;">CAM_01.MOV</span>
+                <span style="font-size:18px;font-weight:900;color:#000;">— ▢ ✕</span>
+              </div>
+              <div style="position:absolute;bottom:14px;left:18px;background:${t.yellow};color:#000;border:3px solid #000;border-radius:8px;padding:3px 12px;font-size:13px;font-weight:900;">WEBCAM / AVATAR</div>
+              <!-- Floating Stickers on Cam Corners -->
+              <div class="anim-spin" style="position:absolute;top:-34px;right:-34px;">${SHAPES.scallop(t.yellow, 86)}</div>
+              <div class="anim-bob" style="position:absolute;bottom:-38px;left:-38px;">${SHAPES.puffyPlus(t.blue, 92)}</div>
+            </div>
+
+            <!-- Bottom-Left Mini Pop-Up Status / Alert Dialog -->
+            <div class="js-pop" style="position:absolute;bottom:34px;left:36px;width:430px;background:${t.cream};border:5px solid #000;border-radius:20px;box-shadow:10px 10px 0 #000;overflow:hidden;z-index:16;">
+              <div style="height:36px;background:${t.blue};border-bottom:4px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 16px;color:#fff;font-weight:900;font-size:14px;">
+                <span>HYPE_METER.APP</span><span>— ✕</span>
+              </div>
+              <div style="padding:14px 20px;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:900;color:${t.textOnCream};">
+                  <span>${safePill}</span>
+                  <span style="color:${t.pink};">78%</span>
+                </div>
+                <div style="height:24px;border:4px solid #000;border-radius:8px;overflow:hidden;background:#fff;">
+                  <div class="anim-loadbar" style="height:100%;background:${t.mint};border-right:4px solid #000;"></div>
+                </div>
+              </div>
+            </div>
+            <div class="js-pop anim-bob-alt" style="position:absolute;bottom:18px;left:430px;z-index:18;">${SHAPES.blockL3D(t.yellow, 118)}</div>
+
+            <!-- Bottom-Right Playful Floating Social Sticker Cluster -->
+            <div class="js-pop" style="position:absolute;bottom:34px;right:38px;display:flex;flex-direction:column;align-items:flex-end;gap:12px;z-index:16;">
+              <div style="display:flex;gap:14px;">
+                <div style="background:${t.yellow};color:#000;border:4px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:8px 20px;font-size:19px;font-weight:900;transform:rotate(-2deg);">
+                  TT: ${safeTk}
+                </div>
+                <div style="background:${t.mint};color:#000;border:4px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:8px 20px;font-size:19px;font-weight:900;transform:rotate(2deg);">
+                  IG: ${safeIg}
+                </div>
+              </div>
+              <div style="background:${t.cream};color:${t.textOnCream};border:4px solid #000;border-radius:99px;box-shadow:6px 6px 0 #000;padding:6px 26px;font-size:17px;font-weight:900;display:flex;align-items:center;gap:10px;">
+                <span style="width:12px;height:12px;border-radius:50%;background:${t.pink};border:2.5px solid #000;"></span>
+                YT: ${safeYt}
+              </div>
+            </div>
+            <div class="js-pop anim-spin" style="position:absolute;bottom:120px;right:20px;z-index:14;">${SHAPES.asterisk(t.mint, 82)}</div>
+
+            ${s.cursorOn ? `<div class="anim-cursor" style="position:absolute;left:340px;top:920px;z-index:45;pointer-events:none;filter:drop-shadow(4px 4px 0 #000);">${SHAPES.cursor(54)}</div>` : ''}
+          `;
+        }
+
+        // 3. JUST CHATTING DESKTOP (Blue Grid Monitor + Overlapping Retro OS Windows!)
+        if (s.scene === 'chatting') {
+          return `
+            ${buildMonitorBackdrop(t)}
+
+            <!-- Floating Background Stickers -->
+            <div class="js-pop anim-bob" style="position:absolute;left:70px;bottom:60px;z-index:18;">${SHAPES.blockL3D(t.yellow, 155)}</div>
+            <div class="js-pop anim-bob-alt" style="position:absolute;right:56px;top:62px;z-index:18;">${SHAPES.spikyBurst(t.mint, 165)}</div>
+
+            <!-- Left Main Browser Window (Gameplay / Reaction) -->
+            <div class="js-center" style="position:absolute;left:96px;top:92px;width:1160px;height:800px;background:${t.cream};border:6px solid #000;border-radius:28px;box-shadow:14px 14px 0 #000;overflow:hidden;z-index:12;display:flex;flex-direction:column;">
+              <div style="height:60px;background:${t.yellow};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 26px;">
+                ${buildWindowDots(t)}
+                <div style="background:${t.cream};border:4px solid #000;border-radius:10px;padding:4px 28px;font-size:18px;font-weight:900;color:${t.textOnCream};">https://${safeTitle.toLowerCase().replace(/\s+/g,'')}.live</div>
+                ${buildWindowControls()}
+              </div>
+              <div style="height:38px;background:${t.cream};border-bottom:4px solid #000;display:flex;align-items:center;overflow:hidden;">
+                <div class="anim-marquee" style="font-size:18px;font-weight:900;letter-spacing:2px;color:${t.textOnCream};white-space:nowrap;">
+                  <span>${marqueeRepeat}</span><span>${marqueeRepeat}</span>
+                </div>
+              </div>
+              <div style="flex:1;background:#161822;display:flex;flex-direction:column;align-items:center;justify-content:center;color:rgba(255,255,255,0.35);">
+                <div style="font-size:38px;font-weight:900;letter-spacing:3px;">AREA LAYAR / GAMEPLAY</div>
+                <div style="font-size:20px;font-weight:700;margin-top:8px;">Window Capture 16:9 di OBS</div>
+              </div>
+            </div>
+
+            <!-- Top-Right Overlapping Cam Window -->
+            <div class="js-pop" style="position:absolute;right:96px;top:92px;width:540px;height:340px;background:${t.cream};border:6px solid #000;border-radius:26px;box-shadow:12px 12px 0 #000;overflow:hidden;z-index:16;display:flex;flex-direction:column;">
+              <div style="height:50px;background:${t.pink};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 20px;">
+                <span style="font-size:18px;font-weight:900;color:#000;">CAM_LIVE.EXE</span>
+                <span style="font-size:20px;font-weight:900;color:#000;">— ✕</span>
+              </div>
+              <div style="flex:1;background:#1d202e;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.4);font-size:24px;font-weight:900;">WEBCAM / VTUBER</div>
+            </div>
+
+            <!-- Bottom-Right Overlapping Chat Window -->
+            <div class="js-pop" style="position:absolute;right:96px;top:460px;width:540px;height:490px;background:${t.cream};border:6px solid #000;border-radius:26px;box-shadow:12px 12px 0 #000;overflow:hidden;z-index:16;display:flex;flex-direction:column;">
+              <div style="height:50px;background:${t.mint};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 20px;">
+                <span style="font-size:18px;font-weight:900;color:#000;">LIVE_CHAT.TXT</span>
+                <span style="font-size:20px;font-weight:900;color:#000;">— ▢ ✕</span>
+              </div>
+              <div style="flex:1;padding:20px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;">
+                <div style="background:${t.yellow};color:#000;border:4px solid #000;border-radius:14px;box-shadow:5px 5px 0 #000;padding:12px 16px;font-size:18px;font-weight:800;">
+                  <strong>Raka_GG:</strong> Konsep Retro OS-nya unik parah!! 🔥
+                </div>
+                <div style="background:${t.blue};color:#fff;border:4px solid #000;border-radius:14px;box-shadow:5px 5px 0 #000;padding:12px 16px;font-size:18px;font-weight:800;">
+                  <strong>NadiaPlay:</strong> Suka banget stiker melayang + kursornya
+                </div>
+                <div style="background:${t.pink};color:#fff;border:4px solid #000;border-radius:14px;box-shadow:5px 5px 0 #000;padding:12px 16px;font-size:18px;font-weight:800;">
+                  <strong>Vino99:</strong> Langsung keliatan beda dari streamer lain!
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom-Left Floating Socials Pill Strip -->
+            <div class="js-pop" style="position:absolute;left:240px;bottom:68px;display:flex;gap:18px;z-index:20;">
+              <span style="background:${t.yellow};color:#000;border:4px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:10px 24px;font-size:20px;font-weight:900;">TT: ${safeTk}</span>
+              <span style="background:${t.mint};color:#000;border:4px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:10px 24px;font-size:20px;font-weight:900;">IG: ${safeIg}</span>
+              <span style="background:${t.pink};color:#fff;border:4px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:10px 24px;font-size:20px;font-weight:900;">YT: ${safeYt}</span>
+            </div>
+
+            ${cursorEl}
+          `;
+        }
+
+        // 4. BRB / POPUP CASCADE (Playful Stacked Retro OS Dialogs!)
+        return `
+          ${buildMonitorBackdrop(t)}
+
+          <!-- Floating Stickers -->
+          <div class="js-pop anim-bob-alt" style="position:absolute;left:130px;top:140px;z-index:10;">${SHAPES.spikyBurst(t.pink, 240)}</div>
+          <div class="js-pop anim-bob" style="position:absolute;right:150px;bottom:110px;z-index:10;">${SHAPES.blockL3D(t.yellow, 210)}</div>
+          <div class="js-pop anim-spin" style="position:absolute;right:180px;top:130px;z-index:10;">${SHAPES.asterisk(t.mint, 155)}</div>
+          <div class="js-pop anim-bob" style="position:absolute;left:190px;bottom:140px;z-index:10;">${SHAPES.puffyPlus(t.yellow, 150)}</div>
+
+          <!-- Back Window 1 -->
+          <div class="js-pop" style="position:absolute;left:360px;top:155px;width:960px;height:520px;background:${t.cream};border:6px solid #000;border-radius:28px;box-shadow:14px 14px 0 #000;overflow:hidden;z-index:12;">
+            <div style="height:56px;background:${t.mint};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-weight:900;font-size:20px;color:#000;">
+              <span>NOTICE_01.EXE</span><span>— ▢ ✕</span>
+            </div>
+          </div>
+
+          <!-- Back Window 2 -->
+          <div class="js-pop" style="position:absolute;left:470px;top:225px;width:960px;height:520px;background:${t.cream};border:6px solid #000;border-radius:28px;box-shadow:14px 14px 0 #000;overflow:hidden;z-index:14;">
+            <div style="height:56px;background:${t.yellow};border-bottom:5px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 24px;font-weight:900;font-size:20px;color:#000;">
+              <span>RECONNECTING.EXE</span><span>— ▢ ✕</span>
+            </div>
+          </div>
+
+          <!-- Front Hero BRB Dialog -->
+          <div class="js-center" style="position:absolute;left:560px;top:295px;width:960px;height:520px;background:${t.cream};border:7px solid #000;border-radius:30px;box-shadow:18px 18px 0 #000;overflow:hidden;z-index:18;display:flex;flex-direction:column;">
+            <div style="height:64px;background:${t.pink};border-bottom:6px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 28px;">
+              ${buildWindowDots(t)}
+              <span style="font-size:22px;font-weight:900;color:#000;">BE_RIGHT_BACK.EXE</span>
+              ${buildWindowControls()}
+            </div>
+            <div style="flex:1;padding:40px 60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;">
+              <div style="background:${t.yellow};color:#000;border:5px solid #000;border-radius:20px;box-shadow:7px 7px 0 #000;padding:10px 42px;font-size:34px;font-weight:900;">
+                ${safeTitle} • BREAK TIME
+              </div>
+              <div style="font-size:94px;font-weight:900;color:${t.textOnCream};line-height:1;">
+                BE RIGHT BACK!
+              </div>
+              <div style="width:78%;height:38px;border:5px solid #000;border-radius:12px;overflow:hidden;background:#fff;">
+                <div class="anim-loadbar" style="height:100%;background:${t.mint};border-right:5px solid #000;"></div>
+              </div>
+              <div style="display:flex;gap:18px;font-size:20px;font-weight:900;color:#000;margin-top:6px;">
+                <span style="background:${t.mint};border:3.5px solid #000;border-radius:10px;padding:6px 18px;box-shadow:4px 4px 0 #000;">${safeTk}</span>
+                <span style="background:${t.yellow};border:3.5px solid #000;border-radius:10px;padding:6px 18px;box-shadow:4px 4px 0 #000;">${safeIg}</span>
+              </div>
+            </div>
+          </div>
+
+          ${cursorEl}
+        `;
+      }
+
+      // ================================================================
+      // 3 PRO RETRO OS NEO-BRUTALISM STINGER TRANSITIONS (Scene A -> B)
+      // ================================================================
+      function buildStingerMarkup(style, t, safeTitle, safePill) {
+        const marqueeStr = Array(10).fill(`⚡ ${safeTitle} • ${safePill} &nbsp;&nbsp;`).join('');
+
+        // STYLE 1: DIAGONAL COMIC SHUTTER + STICKER BURST + CURSOR CLICK
+        if (style === 'shutter') {
+          const strips = [
+            { bg: t.yellow, cls: '' },
+            { bg: t.pink, cls: '' },
+            { bg: t.gridBg, cls: 'retro-blue-grid' },
+            { bg: t.mint, cls: '' },
+            { bg: t.cream, cls: '' }
+          ].map((s, i) => `
+            <div class="st-strip ${s.cls}" data-dir="${i % 2 === 0 ? 1 : -1}"
+                 style="position:absolute;left:-260px;top:${-160 + i * 270}px;width:2460px;height:285px;background-color:${s.bg};border-top:8px solid #000;border-bottom:8px solid #000;box-shadow:0 12px 0 #000;transform:rotate(-8deg) translateX(-2500px);z-index:${5 + i};"></div>
+          `).join('');
+
+          return `
+            <div style="position:absolute;inset:0;overflow:hidden;">
+              ${strips}
+
+              <!-- Bursting Pop-Art Stickers Behind & Around Hero Window -->
+              <div class="st-sticker" data-x="-340" data-y="-220" data-r="-35" style="position:absolute;left:220px;top:110px;z-index:22;opacity:0;transform:scale(0.1);">${SHAPES.spikyBurst(t.mint, 270)}</div>
+              <div class="st-sticker" data-x="360" data-y="-200" data-r="40" style="position:absolute;right:210px;top:95px;z-index:22;opacity:0;transform:scale(0.1);">${SHAPES.spikyBurst(t.pink, 250)}</div>
+              <div class="st-sticker" data-x="-320" data-y="220" data-r="-25" style="position:absolute;left:240px;bottom:95px;z-index:26;opacity:0;transform:scale(0.1);">${SHAPES.blockL3D(t.yellow, 210)}</div>
+              <div class="st-sticker" data-x="320" data-y="220" data-r="35" style="position:absolute;right:235px;bottom:105px;z-index:26;opacity:0;transform:scale(0.1);">${SHAPES.puffyPlus(t.blue, 175)}</div>
+              <div class="st-sticker" data-x="-260" data-y="0" data-r="120" style="position:absolute;left:130px;top:460px;z-index:26;opacity:0;transform:scale(0.1);">${SHAPES.asterisk(t.yellow, 145)}</div>
+              <div class="st-sticker" data-x="260" data-y="0" data-r="-120" style="position:absolute;right:140px;top:450px;z-index:26;opacity:0;transform:scale(0.1);">${SHAPES.scallop(t.mint, 140)}</div>
+
+              <!-- Comic Impact Lightning Slash SVG -->
+              <svg id="stBoltSvg" style="position:absolute;inset:0;width:1920px;height:1080px;z-index:28;pointer-events:none;opacity:0;" viewBox="0 0 1920 1080" fill="none">
+                <polygon points="1580,20 1180,450 1350,470 760,1060 980,590 790,565 1290,20" fill="${t.yellow}" stroke="#000" stroke-width="10" stroke-linejoin="miter"/>
+              </svg>
+
+              <!-- Center Hero Retro OS Window -->
+              <div id="stHeroWin" style="position:absolute;left:430px;top:245px;width:1060px;height:590px;background:${t.cream};border:8px solid #000;border-radius:34px;box-shadow:22px 22px 0 #000;overflow:hidden;z-index:25;opacity:0;transform:translateY(-260px) scale(0.5) rotate(-8deg);display:flex;flex-direction:column;">
+                <div style="height:68px;background:${t.yellow};border-bottom:7px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 28px;">
+                  ${buildWindowDots(t)}
+                  <span style="font-size:22px;font-weight:900;color:#000;letter-spacing:1px;">SWITCH_SCENE.EXE</span>
+                  ${buildWindowControls()}
+                </div>
+                <div style="height:42px;background:#000;color:${t.yellow};display:flex;align-items:center;overflow:hidden;">
+                  <div style="font-size:19px;font-weight:900;letter-spacing:2px;white-space:nowrap;padding-left:20px;">${marqueeStr}</div>
+                </div>
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px 54px;">
+                  <div style="background:${t.mint};color:#000;border:5px solid #000;border-radius:20px;box-shadow:7px 7px 0 #000;padding:8px 36px;font-size:34px;font-weight:900;letter-spacing:2px;">
+                    ${safePill}
+                  </div>
+                  <div style="font-size:96px;font-weight:900;color:${t.textOnCream};letter-spacing:2px;line-height:1;text-align:center;">
+                    ${safeTitle}
+                  </div>
+                  <!-- Snappy Loading Progress Bar + Clickable GO Button -->
+                  <div style="width:100%;display:flex;align-items:center;gap:18px;margin-top:6px;">
+                    <div style="flex:1;height:44px;background:#fff;border:5px solid #000;border-radius:12px;overflow:hidden;box-shadow:6px 6px 0 #000;">
+                      <div id="stProgFill" style="width:0%;height:100%;background:${t.pink};border-right:5px solid #000;"></div>
+                    </div>
+                    <div id="stGoBtn" style="background:${t.yellow};color:#000;border:5px solid #000;border-radius:12px;box-shadow:6px 6px 0 #000;padding:7px 28px;font-size:24px;font-weight:900;">GO!</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Flying Cartoon Arrow Cursor + Click Impact Ring -->
+              <div id="stClickRing" style="position:absolute;left:1305px;top:695px;width:96px;height:96px;border-radius:50%;border:8px solid #000;background:${t.mint};z-index:29;opacity:0;transform:scale(0.1);"></div>
+              <div id="stCursor" style="position:absolute;left:1340px;top:730px;z-index:30;opacity:0;transform:translate(380px, 240px) scale(1.2);filter:drop-shadow(6px 6px 0 #000);">
+                ${SHAPES.cursor(84)}
+              </div>
+            </div>
+          `;
+        }
+
+        // STYLE 2: RETRO OS VIRUS POP-UP CASCADE + CRT SHUTTER SPLIT
+        if (style === 'cascade') {
+          const cascadeWins = [
+            { bg: t.yellow, left: 110, top: 70, label: 'INIT_01.EXE', txt: 'SYNCING...' },
+            { bg: t.mint, left: 260, top: 150, label: 'VRAM_02.EXE', txt: 'LOADING...' },
+            { bg: t.pink, left: 410, top: 230, label: 'AUDIO_03.EXE', txt: 'BOOSTING...' },
+            { bg: t.blue, left: 560, top: 310, label: 'SCENE_04.EXE', txt: 'LOCKING...' },
+            { bg: t.yellow, left: 710, top: 390, label: 'HYPE_05.EXE', txt: 'READY!!' },
+            { bg: t.mint, left: 860, top: 170, label: 'POP_06.EXE', txt: safePill }
+          ].map((w, idx) => `
+            <div class="st-cas-win" style="position:absolute;left:${w.left}px;top:${w.top}px;width:820px;height:430px;background:${t.cream};border:7px solid #000;border-radius:26px;box-shadow:16px 16px 0 #000;overflow:hidden;z-index:${10 + idx};opacity:0;transform:scale(0.3);">
+              <div style="height:54px;background:${w.bg};border-bottom:6px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-weight:900;font-size:19px;color:#000;">
+                <span>${w.label}</span><span>— ▢ ✕</span>
+              </div>
+              <div style="height:calc(100% - 54px);display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:900;color:${t.textOnCream};">
+                ${w.txt}
+              </div>
+            </div>
+          `).join('');
+
+          return `
+            <div style="position:absolute;inset:0;overflow:hidden;">
+              <!-- Top & Bottom CRT Blue Grid Split Shutters -->
+              <div id="stSplitTop" class="retro-blue-grid" style="position:absolute;left:0;top:0;width:1920px;height:546px;background-color:${t.gridBg};border-bottom:8px solid #000;z-index:4;transform:translateY(-560px);"></div>
+              <div id="stSplitBot" class="retro-blue-grid" style="position:absolute;left:0;bottom:0;width:1920px;height:546px;background-color:${t.gridBg};border-top:8px solid #000;z-index:4;transform:translateY(560px);"></div>
+              <!-- Bright CRT Horizontal Power Line Flash -->
+              <div id="stCrtBeam" style="position:absolute;left:0;top:528px;width:1920px;height:24px;background:${t.yellow};border-top:5px solid #000;border-bottom:5px solid #000;z-index:35;opacity:0;transform:scaleX(0);"></div>
+
+              ${cascadeWins}
+
+              <!-- Final Hero Dialog in Center -->
+              <div id="stCasHero" style="position:absolute;left:460px;top:270px;width:1000px;height:540px;background:${t.cream};border:8px solid #000;border-radius:30px;box-shadow:20px 20px 0 #000;overflow:hidden;z-index:25;opacity:0;transform:scale(0.25);">
+                <div style="height:66px;background:${t.pink};border-bottom:7px solid #000;display:flex;align-items:center;justify-content:space-between;padding:0 26px;">
+                  ${buildWindowDots(t)}
+                  <span style="font-size:22px;font-weight:900;color:#000;">LIVE_SWITCH.EXE</span>
+                  <span id="stCloseX" style="background:${t.yellow};color:#000;border:4px solid #000;border-radius:8px;padding:1px 12px;font-size:22px;font-weight:900;">✕</span>
+                </div>
+                <div style="height:calc(100% - 66px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:30px;">
+                  <div style="font-size:94px;font-weight:900;color:${t.textOnCream};line-height:1;text-align:center;">${safeTitle}</div>
+                  <div style="display:flex;gap:16px;align-items:center;">
+                    <span style="background:${t.mint};color:#000;border:5px solid #000;border-radius:14px;box-shadow:6px 6px 0 #000;padding:10px 30px;font-size:28px;font-weight:900;">OK — NEXT SCENE</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Cartoon Cursor Clicking the X Button -->
+              <div id="stCasCursor" style="position:absolute;left:1395px;top:292px;z-index:36;opacity:0;transform:translate(260px, 280px);filter:drop-shadow(5px 5px 0 #000);">
+                ${SHAPES.cursor(76)}
+              </div>
+            </div>
+          `;
+        }
+
+        // STYLE 3: KINETIC COMIC BLOCK SLAM (3x2 Interlocking Neo-Brutalist Wall + Ribbon)
+        const blocks = [
+          { col: 0, row: 0, bg: t.yellow, dx: -720, dy: -620, shape: SHAPES.scallop(t.pink, 140) },
+          { col: 1, row: 0, bg: t.gridBg, dx: 0, dy: -660, shape: SHAPES.spikyBurst(t.mint, 190), cls: 'retro-blue-grid' },
+          { col: 2, row: 0, bg: t.pink, dx: 720, dy: -620, shape: SHAPES.asterisk(t.yellow, 140) },
+          { col: 0, row: 1, bg: t.mint, dx: -720, dy: 620, shape: SHAPES.blockL3D(t.yellow, 175) },
+          { col: 1, row: 1, bg: t.cream, dx: 0, dy: 660, shape: SHAPES.puffyPlus(t.blue, 160) },
+          { col: 2, row: 1, bg: t.blue, dx: 720, dy: 620, shape: SHAPES.spikyBurst(t.yellow, 185) }
+        ].map(b => `
+          <div class="st-block ${b.cls || ''}" data-dx="${b.dx}" data-dy="${b.dy}"
+               style="position:absolute;left:${b.col * 640}px;top:${b.row * 540}px;width:648px;height:548px;background-color:${b.bg};border:8px solid #000;display:flex;align-items:center;justify-content:center;transform:translate(${b.dx}px, ${b.dy}px);z-index:10;">
+            <div style="opacity:0.95;">${b.shape}</div>
+          </div>
+        `).join('');
+
+        return `
+          <div id="stBlockWrap" style="position:absolute;inset:0;overflow:hidden;">
+            ${blocks}
+
+            <!-- Full-Width Tilted Kinetic Marquee Ribbon -->
+            <div id="stRibbon" style="position:absolute;left:-140px;top:445px;width:2200px;height:185px;background:#000;border-top:8px solid ${t.yellow};border-bottom:8px solid ${t.yellow};box-shadow:0 16px 0 rgba(0,0,0,0.4);display:flex;align-items:center;overflow:hidden;z-index:22;transform:rotate(-5deg) translateX(-2300px);">
+              <div style="font-size:66px;font-weight:900;color:${t.yellow};letter-spacing:4px;white-space:nowrap;">${marqueeStr}</div>
+            </div>
+
+            <!-- Giant Center Badge Slam -->
+            <div id="stCenterBadge" style="position:absolute;left:50%;top:50%;transform:translate(-50%, -50%) scale(0.1) rotate(-18deg);z-index:26;opacity:0;display:flex;flex-direction:column;align-items:center;gap:14px;">
+              <div style="background:${t.mint};color:#000;border:7px solid #000;border-radius:26px;box-shadow:14px 14px 0 #000;padding:12px 48px;font-size:44px;font-weight:900;letter-spacing:3px;">
+                ${safePill}
+              </div>
+              <div style="background:${t.cream};color:${t.textOnCream};border:8px solid #000;border-radius:30px;box-shadow:18px 18px 0 #000;padding:18px 66px;font-size:108px;font-weight:900;letter-spacing:3px;line-height:1;">
+                ${safeTitle}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function buildStingerAnimeScript(style, withSwapCallback) {
+        const swapCall = withSwapCallback ? 'doSwap();' : '';
+        if (style === 'shutter') {
+          return `
+            var tl = anime.timeline({ complete: finish });
+            tl.add({
+              targets: '.st-strip',
+              translateX: function(el) { return [Number(el.dataset.dir) * -2500, 0]; },
+              rotate: [-8, -8],
+              duration: 320,
+              delay: anime.stagger(36),
+              easing: 'easeOutQuint'
+            }, 0)
+            .add({
+              targets: '#stHeroWin',
+              opacity: [0, 1],
+              translateY: [-240, 0],
+              scale: [0.55, 1],
+              rotate: [-8, 0],
+              duration: 360,
+              easing: 'spring(1, 90, 13, 0)'
+            }, 130)
+            .add({
+              targets: '.st-sticker',
+              opacity: [0, 1],
+              scale: [0.1, 1],
+              rotate: function(el) { return [Number(el.dataset.r), 0]; },
+              duration: 340,
+              delay: anime.stagger(28),
+              easing: 'easeOutBack'
+            }, 170)
+            .add({
+              targets: '#stBoltSvg',
+              opacity: [0, 1, 0],
+              scale: [0.92, 1.04, 1.1],
+              duration: 240,
+              easing: 'easeOutQuad'
+            }, 220)
+            .add({
+              targets: '#stProgFill',
+              width: ['0%', '100%'],
+              duration: 300,
+              easing: 'easeInOutCubic',
+              complete: function() { ${swapCall} }
+            }, 210)
+            .add({
+              targets: '#stCursor',
+              opacity: [0, 1],
+              translateX: [380, 0],
+              translateY: [240, 0],
+              duration: 230,
+              easing: 'easeOutCubic'
+            }, 250)
+            .add({
+              targets: '#stCursor',
+              scale: [1.2, 0.82, 1.1],
+              duration: 160,
+              easing: 'easeInOutQuad'
+            }, 470)
+            .add({
+              targets: '#stGoBtn',
+              scale: [1, 0.86, 1.08, 1],
+              duration: 180,
+              easing: 'easeOutQuad'
+            }, 485)
+            .add({
+              targets: '#stClickRing',
+              opacity: [0.95, 0],
+              scale: [0.2, 2.2],
+              duration: 280,
+              easing: 'easeOutExpo'
+            }, 490)
+            .add({
+              targets: '.st-sticker',
+              opacity: [1, 0],
+              translateX: function(el) { return Number(el.dataset.x); },
+              translateY: function(el) { return Number(el.dataset.y); },
+              scale: [1, 0.2],
+              duration: 270,
+              delay: anime.stagger(20),
+              easing: 'easeInBack'
+            }, 640)
+            .add({
+              targets: ['#stHeroWin', '#stCursor'],
+              opacity: [1, 0],
+              translateY: [0, -240],
+              scale: [1, 0.6],
+              rotate: [0, 5],
+              duration: 270,
+              easing: 'easeInBack'
+            }, 660)
+            .add({
+              targets: '.st-strip',
+              translateX: function(el) { return [0, Number(el.dataset.dir) * 2500]; },
+              rotate: [-8, -8],
+              duration: 330,
+              delay: anime.stagger(34, { from: 'last' }),
+              easing: 'easeInQuint'
+            }, 720);
+          `;
+        }
+        if (style === 'cascade') {
+          return `
+            var tl = anime.timeline({ complete: finish });
+            tl.add({
+              targets: ['#stSplitTop', '#stSplitBot'],
+              translateY: [function(el) { return el.id === 'stSplitTop' ? -560 : 560; }, 0],
+              duration: 270,
+              easing: 'easeOutExpo'
+            }, 0)
+            .add({
+              targets: '#stCrtBeam',
+              opacity: [1, 1, 0],
+              scaleX: [0, 1, 1],
+              duration: 260,
+              easing: 'easeOutQuad'
+            }, 170)
+            .add({
+              targets: '.st-cas-win',
+              opacity: [0, 1],
+              scale: [0.3, 1],
+              duration: 220,
+              delay: anime.stagger(40),
+              easing: 'easeOutBack'
+            }, 140)
+            .add({
+              targets: '#stCasHero',
+              opacity: [0, 1],
+              scale: [0.25, 1],
+              duration: 280,
+              easing: 'spring(1, 90, 13, 0)',
+              complete: function() { ${swapCall} }
+            }, 390)
+            .add({
+              targets: '#stCasCursor',
+              opacity: [0, 1],
+              translateX: [260, 0],
+              translateY: [280, 0],
+              duration: 210,
+              easing: 'easeOutCubic'
+            }, 430)
+            .add({
+              targets: '#stCasCursor',
+              scale: [1, 0.78, 1],
+              duration: 150,
+              easing: 'easeInOutQuad'
+            }, 630)
+            .add({
+              targets: '#stCloseX',
+              scale: [1, 0.75, 1.15, 1],
+              duration: 150,
+              easing: 'easeOutQuad'
+            }, 640)
+            .add({
+              targets: ['#stCasHero', '#stCasCursor'],
+              opacity: [1, 0],
+              scale: [1, 0.2],
+              duration: 220,
+              easing: 'easeInBack'
+            }, 720)
+            .add({
+              targets: '.st-cas-win',
+              opacity: [1, 0],
+              scale: [1, 0.25],
+              duration: 200,
+              delay: anime.stagger(28, { from: 'last' }),
+              easing: 'easeInBack'
+            }, 750)
+            .add({
+              targets: ['#stSplitTop', '#stSplitBot'],
+              translateY: [0, function(el) { return el.id === 'stSplitTop' ? -560 : 560; }],
+              duration: 300,
+              easing: 'easeInExpo'
+            }, 840);
+          `;
+        }
+        // STYLE 3: KINETIC COMIC BLOCK SLAM
+        return `
+          var tl = anime.timeline({ complete: finish });
+          tl.add({
+            targets: '.st-block',
+            translateX: function(el) { return [Number(el.dataset.dx), 0]; },
+            translateY: function(el) { return [Number(el.dataset.dy), 0]; },
+            duration: 310,
+            delay: anime.stagger(34),
+            easing: 'easeOutQuint'
+          }, 0)
+          .add({
+            targets: '#stBlockWrap',
+            translateX: [0, -14, 14, -7, 0],
+            translateY: [0, 10, -10, 5, 0],
+            duration: 200,
+            easing: 'easeOutQuad'
+          }, 270)
+          .add({
+            targets: '#stRibbon',
+            translateX: [-2300, 0],
+            rotate: [-5, -5],
+            duration: 300,
+            easing: 'easeOutExpo'
+          }, 210)
+          .add({
+            targets: '#stCenterBadge',
+            opacity: [0, 1],
+            scale: [0.1, 1],
+            rotate: [-18, -2],
+            duration: 340,
+            easing: 'spring(1, 90, 12, 0)',
+            complete: function() { ${swapCall} }
+          }, 290)
+          .add({
+            targets: '#stCenterBadge',
+            opacity: [1, 0],
+            scale: [1, 1.35],
+            rotate: [-2, 8],
+            duration: 230,
+            easing: 'easeInBack'
+          }, 680)
+          .add({
+            targets: '#stRibbon',
+            translateX: [0, 2300],
+            rotate: [-5, -5],
+            duration: 280,
+            easing: 'easeInExpo'
+          }, 700)
+          .add({
+            targets: '.st-block',
+            translateX: function(el) { return [0, Number(el.dataset.dx)]; },
+            translateY: function(el) { return [0, Number(el.dataset.dy)]; },
+            duration: 320,
+            delay: anime.stagger(30, { from: 'center' }),
+            easing: 'easeInQuint'
+          }, 760);
+        `;
+      }
+
+      function runStingerTimeline(style, finish, doSwap) {
+        const tl = anime.timeline({ complete: finish });
+        if (style === 'shutter') {
+          tl.add({
+            targets: '.st-strip',
+            translateX: el => [Number(el.dataset.dir) * -2500, 0],
+            rotate: [-8, -8],
+            duration: 320,
+            delay: anime.stagger(36),
+            easing: 'easeOutQuint'
+          }, 0)
+          .add({
+            targets: '#stHeroWin',
+            opacity: [0, 1],
+            translateY: [-240, 0],
+            scale: [0.55, 1],
+            rotate: [-8, 0],
+            duration: 360,
+            easing: 'spring(1, 90, 13, 0)'
+          }, 130)
+          .add({
+            targets: '.st-sticker',
+            opacity: [0, 1],
+            scale: [0.1, 1],
+            rotate: el => [Number(el.dataset.r), 0],
+            duration: 340,
+            delay: anime.stagger(28),
+            easing: 'easeOutBack'
+          }, 170)
+          .add({
+            targets: '#stBoltSvg',
+            opacity: [0, 1, 0],
+            scale: [0.92, 1.04, 1.1],
+            duration: 240,
+            easing: 'easeOutQuad'
+          }, 220)
+          .add({
+            targets: '#stProgFill',
+            width: ['0%', '100%'],
+            duration: 300,
+            easing: 'easeInOutCubic',
+            complete: doSwap
+          }, 210)
+          .add({
+            targets: '#stCursor',
+            opacity: [0, 1],
+            translateX: [380, 0],
+            translateY: [240, 0],
+            duration: 230,
+            easing: 'easeOutCubic'
+          }, 250)
+          .add({
+            targets: '#stCursor',
+            scale: [1.2, 0.82, 1.1],
+            duration: 160,
+            easing: 'easeInOutQuad'
+          }, 470)
+          .add({
+            targets: '#stGoBtn',
+            scale: [1, 0.86, 1.08, 1],
+            duration: 180,
+            easing: 'easeOutQuad'
+          }, 485)
+          .add({
+            targets: '#stClickRing',
+            opacity: [0.95, 0],
+            scale: [0.2, 2.2],
+            duration: 280,
+            easing: 'easeOutExpo'
+          }, 490)
+          .add({
+            targets: '.st-sticker',
+            opacity: [1, 0],
+            translateX: el => Number(el.dataset.x),
+            translateY: el => Number(el.dataset.y),
+            scale: [1, 0.2],
+            duration: 270,
+            delay: anime.stagger(20),
+            easing: 'easeInBack'
+          }, 640)
+          .add({
+            targets: ['#stHeroWin', '#stCursor'],
+            opacity: [1, 0],
+            translateY: [0, -240],
+            scale: [1, 0.6],
+            rotate: [0, 5],
+            duration: 270,
+            easing: 'easeInBack'
+          }, 660)
+          .add({
+            targets: '.st-strip',
+            translateX: el => [0, Number(el.dataset.dir) * 2500],
+            rotate: [-8, -8],
+            duration: 330,
+            delay: anime.stagger(34, { from: 'last' }),
+            easing: 'easeInQuint'
+          }, 720);
+          return;
+        }
+        if (style === 'cascade') {
+          tl.add({
+            targets: ['#stSplitTop', '#stSplitBot'],
+            translateY: [el => (el.id === 'stSplitTop' ? -560 : 560), 0],
+            duration: 270,
+            easing: 'easeOutExpo'
+          }, 0)
+          .add({
+            targets: '#stCrtBeam',
+            opacity: [1, 1, 0],
+            scaleX: [0, 1, 1],
+            duration: 260,
+            easing: 'easeOutQuad'
+          }, 170)
+          .add({
+            targets: '.st-cas-win',
+            opacity: [0, 1],
+            scale: [0.3, 1],
+            duration: 220,
+            delay: anime.stagger(40),
+            easing: 'easeOutBack'
+          }, 140)
+          .add({
+            targets: '#stCasHero',
+            opacity: [0, 1],
+            scale: [0.25, 1],
+            duration: 280,
+            easing: 'spring(1, 90, 13, 0)',
+            complete: doSwap
+          }, 390)
+          .add({
+            targets: '#stCasCursor',
+            opacity: [0, 1],
+            translateX: [260, 0],
+            translateY: [280, 0],
+            duration: 210,
+            easing: 'easeOutCubic'
+          }, 430)
+          .add({
+            targets: '#stCasCursor',
+            scale: [1, 0.78, 1],
+            duration: 150,
+            easing: 'easeInOutQuad'
+          }, 630)
+          .add({
+            targets: '#stCloseX',
+            scale: [1, 0.75, 1.15, 1],
+            duration: 150,
+            easing: 'easeOutQuad'
+          }, 640)
+          .add({
+            targets: ['#stCasHero', '#stCasCursor'],
+            opacity: [1, 0],
+            scale: [1, 0.2],
+            duration: 220,
+            easing: 'easeInBack'
+          }, 720)
+          .add({
+            targets: '.st-cas-win',
+            opacity: [1, 0],
+            scale: [1, 0.25],
+            duration: 200,
+            delay: anime.stagger(28, { from: 'last' }),
+            easing: 'easeInBack'
+          }, 750)
+          .add({
+            targets: ['#stSplitTop', '#stSplitBot'],
+            translateY: [0, el => (el.id === 'stSplitTop' ? -560 : 560)],
+            duration: 300,
+            easing: 'easeInExpo'
+          }, 840);
+          return;
+        }
+        tl.add({
+          targets: '.st-block',
+          translateX: el => [Number(el.dataset.dx), 0],
+          translateY: el => [Number(el.dataset.dy), 0],
+          duration: 310,
+          delay: anime.stagger(34),
+          easing: 'easeOutQuint'
+        }, 0)
+        .add({
+          targets: '#stBlockWrap',
+          translateX: [0, -14, 14, -7, 0],
+          translateY: [0, 10, -10, 5, 0],
+          duration: 200,
+          easing: 'easeOutQuad'
+        }, 270)
+        .add({
+          targets: '#stRibbon',
+          translateX: [-2300, 0],
+          rotate: [-5, -5],
+          duration: 300,
+          easing: 'easeOutExpo'
+        }, 210)
+        .add({
+          targets: '#stCenterBadge',
+          opacity: [0, 1],
+          scale: [0.1, 1],
+          rotate: [-18, -2],
+          duration: 340,
+          easing: 'spring(1, 90, 12, 0)',
+          complete: doSwap
+        }, 290)
+        .add({
+          targets: '#stCenterBadge',
+          opacity: [1, 0],
+          scale: [1, 1.35],
+          rotate: [-2, 8],
+          duration: 230,
+          easing: 'easeInBack'
+        }, 680)
+        .add({
+          targets: '#stRibbon',
+          translateX: [0, 2300],
+          rotate: [-5, -5],
+          duration: 280,
+          easing: 'easeInExpo'
+        }, 700)
+        .add({
+          targets: '.st-block',
+          translateX: el => [0, Number(el.dataset.dx)],
+          translateY: el => [0, Number(el.dataset.dy)],
+          duration: 320,
+          delay: anime.stagger(30, { from: 'center' }),
+          easing: 'easeInQuint'
+        }, 760);
+      }
+
+      function playStingerTransition(onSwap) {
+        if (state.isTransitioning) {
+          if (onSwap) onSwap();
+          return;
+        }
+        state.isTransitioning = true;
+        const t = THEMES[state.themeKey] || THEMES.kron;
+        const safeTitle = escapeHtml(state.title || 'NEO BRUTALISM').toUpperCase();
+        const safePill = escapeHtml(state.pill || 'STREAM OVERLAY').toUpperCase();
+        stingerLayer.innerHTML = buildStingerMarkup(state.stingerStyle, t, safeTitle, safePill);
+
+        const finish = () => {
+          stingerLayer.innerHTML = '';
+          state.isTransitioning = false;
+        };
+
+        if (typeof anime === 'undefined') {
+          if (onSwap) onSwap();
+          finish();
+          return;
+        }
+
+        let swapped = false;
+        const doSwap = () => {
+          if (swapped) return;
+          swapped = true;
+          if (onSwap) onSwap();
+        };
+
+        // Run the selected broadcast-grade stinger timeline directly (zero eval/Function)
+        runStingerTimeline(state.stingerStyle, finish, doSwap);
+      }
+
+      function runAnimations() {
+        if (typeof anime === 'undefined') return;
+        anime.remove('#sceneLayer *');
+        const tl = anime.timeline({ easing: 'easeOutBack' });
+        const centers = sceneLayer.querySelectorAll('.js-center');
+        if (centers.length) tl.add({ targets: centers, scale: [0.8, 1], opacity: [0, 1], duration: 520, easing: 'spring(1, 86, 13, 0)' }, 40);
+        const pops = sceneLayer.querySelectorAll('.js-pop');
+        if (pops.length) tl.add({ targets: pops, scale: [0.65, 1], opacity: [0, 1], delay: anime.stagger(60), easing: 'spring(1, 84, 12, 0)' }, 100);
+      }
+
+      // Comic-Ink Running Lightning Bolts (24fps crisp comic feel)
+      function drawComicBolt(ctx, x1, y1, x2, y2, innerColor, jitter, segs) {
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        for (let i = 1; i < segs; i++) {
+          const tt = i / segs;
+          const off = (Math.random() - 0.5) * 2 * jitter * Math.sin(tt * Math.PI);
+          ctx.lineTo(x1 + dx * tt + nx * off, y1 + dy * tt + ny * off);
+        }
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.strokeStyle = innerColor;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+
+      function samplePolyline(pts, u) {
+        let total = 0;
+        const segs = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+          segs.push(d);
+          total += d;
+        }
+        let target = ((u % 1) + 1) % 1 * total;
+        for (let i = 0; i < segs.length; i++) {
+          if (target <= segs[i] || i === segs.length - 1) {
+            const lt = segs[i] > 0 ? target / segs[i] : 0;
+            return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * lt, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * lt];
+          }
+          target -= segs[i];
+        }
+        return pts[0];
+      }
+
+      function runArc(ctx, pts, hu, len, col, jit) {
+        const a = samplePolyline(pts, hu), b = samplePolyline(pts, hu + len * 0.5), c = samplePolyline(pts, hu + len);
+        drawComicBolt(ctx, a[0], a[1], b[0], b[1], col, jit, 5);
+        drawComicBolt(ctx, b[0], b[1], c[0], c[1], col, jit, 5);
+      }
+
+      const PATHS = {
+        startingWin: [[285, 92], [1635, 92], [1635, 912], [285, 912], [285, 92]],
+        ingameCam: [[1468, 28], [1878, 28], [1878, 290], [1468, 290], [1468, 28]],
+        chatMain: [[96, 92], [1256, 92], [1256, 892], [96, 892], [96, 92]]
+      };
+
+      let frameTick = 0;
+      let rafId = null;
+
+      function tickFx() {
+        frameTick++;
+        if (frameTick % 2 === 0) {
+          fxCtx.clearRect(0, 0, 1920, 1080);
+          if (state.lightningOn) {
+            const t = THEMES[state.themeKey] || THEMES.kron;
+            const u = (frameTick * 0.007) % 1;
+            if (state.scene === 'starting') {
+              runArc(fxCtx, PATHS.startingWin, u, 0.12, t.yellow, 12);
+              runArc(fxCtx, PATHS.startingWin, (u + 0.5) % 1, 0.12, t.mint, 12);
+            } else if (state.scene === 'ingame') {
+              runArc(fxCtx, PATHS.ingameCam, u, 0.22, t.yellow, 10);
+            } else if (state.scene === 'chatting') {
+              runArc(fxCtx, PATHS.chatMain, u, 0.14, t.pink, 11);
+            }
+          }
+        }
+        rafId = requestAnimationFrame(tickFx);
+      }
+
+      function updateTabs() {
+        document.querySelectorAll('.scene-tab').forEach(b => {
+          const active = b.dataset.scene === state.scene;
+          b.className = active
+            ? 'scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-black text-[#FFE135]'
+            : 'scene-tab nb-btn px-3 py-1.5 text-xs font-black uppercase bg-white text-black';
+        });
+      }
+
+      function render(withIntro) {
+        const t = THEMES[state.themeKey] || THEMES.kron;
+        sceneLayer.innerHTML = buildSceneMarkup(state, t);
+        scaleCanvas();
+        if (withIntro !== false) runAnimations();
+      }
+
+      function switchScene(target) {
+        state.scene = target;
+        updateTabs();
+        playStingerTransition(() => render(true));
+      }
+
+      function generateStandaloneObsHtml() {
+        const t = THEMES[state.themeKey] || THEMES.kron;
+        const markup = buildSceneMarkup(state, t);
+        const timerCode = state.scene === 'starting' ? `
+    var sec = ${Math.max(0, state.timerSeconds | 0)};
+    var el = document.getElementById('stageCountdown');
+    if (el) setInterval(function(){ if(sec>0) sec--; el.textContent = String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'); }, 1000);` : '';
+
+        return `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<title>Retro OS Neo-Brutalism Overlay - ${escapeHtml(state.title)} (${state.scene})</title>
+<script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"><\/script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+  .retro-blue-grid { background-image: linear-gradient(to right, rgba(0,0,0,0.28) 2px, transparent 2px), linear-gradient(to bottom, rgba(0,0,0,0.28) 2px, transparent 2px); background-size: 62px 62px; }
+  @keyframes marqueeScroll { 0%{transform:translate3d(0,0,0);} 100%{transform:translate3d(-50%,0,0);} }
+  @keyframes floatBob { 0%,100%{transform:translate3d(0,0,0) rotate(-2deg);} 50%{transform:translate3d(0,-14px,0) rotate(3deg);} }
+  @keyframes floatBobAlt { 0%,100%{transform:translate3d(0,0,0) rotate(4deg);} 50%{transform:translate3d(0,-18px,0) rotate(-4deg);} }
+  @keyframes spinPlayful { 0%{transform:rotate(0deg);} 100%{transform:rotate(360deg);} }
+  @keyframes loadingPulse { 0%{width:18%;} 55%{width:78%;} 85%{width:92%;} 100%{width:18%;} }
+  @keyframes cursorWander { 0%,100%{transform:translate3d(0,0,0) scale(1);} 28%{transform:translate3d(95px,-35px,0) scale(1);} 33%{transform:translate3d(95px,-35px,0) scale(0.84);} 38%{transform:translate3d(95px,-35px,0) scale(1);} 72%{transform:translate3d(-65px,42px,0) scale(1);} 77%{transform:translate3d(-65px,42px,0) scale(0.84);} 82%{transform:translate3d(-65px,42px,0) scale(1);} }
+  @keyframes blinkDot { 0%,49%{opacity:1;} 50%,100%{opacity:0.2;} }
+  .anim-marquee{display:flex;width:max-content;animation:marqueeScroll 18s linear infinite;will-change:transform;}
+  .anim-bob{animation:floatBob 3.8s ease-in-out infinite;will-change:transform;}
+  .anim-bob-alt{animation:floatBobAlt 4.4s ease-in-out infinite;will-change:transform;}
+  .anim-spin{animation:spinPlayful 15s linear infinite;will-change:transform;}
+  .anim-loadbar{animation:loadingPulse 5.2s cubic-bezier(0.4,0,0.2,1) infinite;will-change:width;}
+  .anim-cursor{animation:cursorWander 6s ease-in-out infinite;will-change:transform;}
+  .anim-blink{animation:blinkDot 1.1s steps(2,start) infinite;}
+</style>
+</head>
+<body>
+<div id="sceneLayer" style="position:absolute;inset:0;">${markup}</div>
+<canvas id="fxCanvas" width="1920" height="1080" style="position:absolute;inset:0;pointer-events:none;z-index:35;"></canvas>
+<script>
+  (function(){
+    if (typeof anime !== 'undefined') {
+      var tl = anime.timeline({ easing: 'easeOutBack' });
+      var c = document.querySelectorAll('.js-center'); if(c.length) tl.add({ targets:c, scale:[0.8,1], opacity:[0,1], easing:'spring(1,86,13,0)' }, 40);
+      var p = document.querySelectorAll('.js-pop'); if(p.length) tl.add({ targets:p, scale:[0.65,1], opacity:[0,1], delay:anime.stagger(60), easing:'spring(1,84,12,0)' }, 100);
+    }${timerCode}
+  })();
+<\/script>
+</body>
+</html>`;
+      }
+
+      function generateStandaloneStingerHtml() {
+        const t = THEMES[state.themeKey] || THEMES.kron;
+        const safeTitle = escapeHtml(state.title || 'NEO BRUTALISM').toUpperCase();
+        const safePill = escapeHtml(state.pill || 'STREAM OVERLAY').toUpperCase();
+        const markup = buildStingerMarkup(state.stingerStyle, t, safeTitle, safePill);
+        const animCode = buildStingerAnimeScript(state.stingerStyle, false);
+        return `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<title>Retro OS Stinger (${state.stingerStyle}) - ${safeTitle}</title>
+<script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"><\/script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; }
+  .retro-blue-grid { background-image: linear-gradient(to right, rgba(0,0,0,0.28) 2px, transparent 2px), linear-gradient(to bottom, rgba(0,0,0,0.28) 2px, transparent 2px); background-size: 62px 62px; }
+</style>
+</head>
+<body>
+<div id="stingerLayer" style="position:absolute;inset:0;overflow:hidden;">${markup}</div>
+<script>
+  (function(){
+    if (typeof anime === 'undefined') return;
+    var finish = function() {};
+    var doSwap = function() {};
+    ${animCode}
+  })();
+<\/script>
+</body>
+</html>`;
+      }
+
+      function downloadFile(name, content) {
+        const blob = new Blob([content], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a); URL.revokeObjectURL(url);
+      }
+
+      // Event Listeners
+      document.querySelectorAll('.scene-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchScene(btn.dataset.scene));
+      });
+
+      document.getElementById('testTransitionBtn').addEventListener('click', () => {
+        const next = SCENE_ORDER[(SCENE_ORDER.indexOf(state.scene) + 1) % SCENE_ORDER.length];
+        switchScene(next);
+        const labels = { shutter: 'Diagonal Shutter + Sticker', cascade: 'Virus Cascade + CRT Split', blocks: 'Kinetic Comic Block Slam' };
+        showToast('Stinger: ' + (labels[state.stingerStyle] || 'Retro OS') + '!');
+      });
+
+      document.querySelectorAll('.stinger-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.stingerStyle = btn.dataset.stinger;
+          document.querySelectorAll('.stinger-btn').forEach(b => {
+            const active = b.dataset.stinger === state.stingerStyle;
+            b.className = active
+              ? 'stinger-btn nb-btn flex items-center justify-between p-2 bg-[#FF4F79] text-white text-left text-xs font-black'
+              : 'stinger-btn nb-btn flex items-center justify-between p-2 bg-white text-black text-left text-xs font-black';
+          });
+          // Immediately preview the newly selected stinger transition!
+          const next = SCENE_ORDER[(SCENE_ORDER.indexOf(state.scene) + 1) % SCENE_ORDER.length];
+          switchScene(next);
+        });
+      });
+
+      document.getElementById('replayAnimBtn').addEventListener('click', () => {
+        render(true);
+        showToast('Animasi diputar ulang!');
+      });
+
+      document.querySelectorAll('.bg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.backdrop = btn.dataset.bg;
+          stageWrapper.classList.remove('backdrop-checker', 'backdrop-game', 'backdrop-black');
+          stageWrapper.classList.add('backdrop-' + state.backdrop);
+          document.querySelectorAll('.bg-btn').forEach(b => {
+            const active = b.dataset.bg === state.backdrop;
+            b.className = active
+              ? 'bg-btn nb-btn px-2.5 py-1 font-black text-xs bg-[#FFE135] text-black'
+              : 'bg-btn nb-btn px-2.5 py-1 font-black text-xs bg-white text-black';
+          });
+        });
+      });
+
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.themeKey = btn.dataset.theme;
+          document.querySelectorAll('.theme-btn').forEach(b => {
+            const active = b.dataset.theme === state.themeKey;
+            b.className = active
+              ? 'theme-btn nb-btn flex items-center gap-2 p-2 bg-[#FFE135] text-left text-xs font-black text-black'
+              : 'theme-btn nb-btn flex items-center gap-2 p-2 bg-white text-left text-xs font-black text-black';
+          });
+          render(false);
+        });
+      });
+
+      document.getElementById('toggleCursor').addEventListener('change', e => { state.cursorOn = e.target.checked; render(false); });
+      document.getElementById('toggleLightning').addEventListener('change', e => { state.lightningOn = e.target.checked; });
+
+      document.getElementById('inputPill').addEventListener('input', e => { state.pill = e.target.value; render(false); });
+      document.getElementById('inputTitle').addEventListener('input', e => { state.title = e.target.value; render(false); });
+      document.getElementById('inputMarquee').addEventListener('input', e => { state.marquee = e.target.value; render(false); });
+      document.getElementById('inputTiktok').addEventListener('input', e => { state.tiktok = e.target.value; render(false); });
+      document.getElementById('inputIg').addEventListener('input', e => { state.ig = e.target.value; render(false); });
+      document.getElementById('inputYt').addEventListener('input', e => { state.yt = e.target.value; render(false); });
+
+      document.getElementById('inputMinutes').addEventListener('change', e => {
+        const mins = Math.max(1, Math.min(60, parseInt(e.target.value, 10) || 5));
+        e.target.value = mins;
+        state.timerSeconds = mins * 60;
+        timerReadout.textContent = formatTime(state.timerSeconds);
+        const cd = document.getElementById('stageCountdown');
+        if (cd) cd.textContent = formatTime(state.timerSeconds);
+      });
+
+      timerToggleBtn.addEventListener('click', () => {
+        state.timerRunning = !state.timerRunning;
+        timerToggleBtn.textContent = state.timerRunning ? 'Pause' : 'Start';
+      });
+
+      document.getElementById('timerResetBtn').addEventListener('click', () => {
+        const mins = parseInt(document.getElementById('inputMinutes').value, 10) || 5;
+        state.timerSeconds = mins * 60;
+        timerReadout.textContent = formatTime(state.timerSeconds);
+        const cd = document.getElementById('stageCountdown');
+        if (cd) cd.textContent = formatTime(state.timerSeconds);
+      });
+
+      setInterval(() => {
+        if (!state.timerRunning) return;
+        if (state.timerSeconds > 0) state.timerSeconds--;
+        const fmt = formatTime(state.timerSeconds);
+        timerReadout.textContent = fmt;
+        const cd = document.getElementById('stageCountdown');
+        if (cd) cd.textContent = fmt;
+      }, 1000);
+
+      document.getElementById('downloadHtmlBtn').addEventListener('click', () => {
+        const slug = (state.title || 'retro-os').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        downloadFile(`obs-retro-os-${slug}-${state.scene}.html`, generateStandaloneObsHtml());
+        showToast('File OBS HTML (< 22 KB) berhasil diunduh!');
+      });
+
+      document.getElementById('downloadStingerBtn').addEventListener('click', () => {
+        const slug = (state.title || 'retro-os').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        downloadFile(`obs-retro-os-stinger-${slug}.html`, generateStandaloneStingerHtml());
+        showToast('File Stinger Popup HTML berhasil diunduh!');
+      });
+
+      document.getElementById('copyHtmlBtn').addEventListener('click', () => {
+        const html = generateStandaloneObsHtml();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(html).then(() => showToast('Kode HTML disalin!')).catch(() => fallbackCopy(html));
+        } else {
+          fallbackCopy(html);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); showToast('Kode HTML disalin!'); } catch (err) { showToast('Gunakan tombol Download HTML.'); }
+        document.body.removeChild(ta);
+      }
+
+      window.addEventListener('resize', scaleCanvas);
+      render(true);
+      if (rafId) cancelAnimationFrame(rafId);
+      tickFx();
+    })();
+  </script>
+</body>
+</html>
