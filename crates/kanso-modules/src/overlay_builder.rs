@@ -905,6 +905,7 @@ fn write_http_response(
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+    let _ = stream.shutdown(std::net::Shutdown::Write);
 }
 
 fn serve_template_request(
@@ -912,7 +913,10 @@ fn serve_template_request(
     user_dir: &Path,
     bundled_dir: Option<&Path>,
 ) {
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+    // BSD/macOS inherits O_NONBLOCK from the non-blocking listener onto accepted sockets.
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let mut buf = [0u8; 8192];
     let n = match stream.read(&mut buf) {
         Ok(n) if n > 0 => n,
