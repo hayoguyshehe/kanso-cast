@@ -9,6 +9,7 @@ pub mod live_dock;
 pub mod modals;
 pub mod modules_ui;
 pub mod popouts;
+pub mod template_studio;
 pub mod theme;
 
 pub use app::KansoCastApp;

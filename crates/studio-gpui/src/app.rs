@@ -95,6 +95,11 @@ pub struct KansoCastApp {
     pub active_snap_guides: (Option<f32>, Option<f32>),
     pub overlay_template_category: SharedString,
     pub selected_overlay_widget_idx: usize,
+    pub template_gallery_open: bool,
+    pub overlay_panel_tab: u8,
+    pub selected_overlay_template_id: Option<String>,
+    pub overlay_add_widget_open: bool,
+    pub overlay_dup_prompt_open: bool,
 }
 
 impl KansoCastApp {
@@ -205,6 +210,11 @@ impl KansoCastApp {
             active_snap_guides: (None, None),
             overlay_template_category: SharedString::from("Semua"),
             selected_overlay_widget_idx: 0,
+            template_gallery_open: false,
+            overlay_panel_tab: 0,
+            selected_overlay_template_id: None,
+            overlay_add_widget_open: false,
+            overlay_dup_prompt_open: false,
         };
         app.refresh_preview_if_needed();
         app
@@ -342,6 +352,22 @@ impl KansoCastApp {
     pub fn set_undoable_toast(&mut self, msg: String) {
         self.toast_can_undo = true;
         self.status_toast = Some((true, msg));
+    }
+
+    pub fn open_template_studio(&mut self, open_modal: bool, dock_tab: u8) {
+        if !self.controller.is_module_installed("mod.overlay-builder") {
+            if let Err(err) = self.controller.install_module("mod.overlay-builder") {
+                self.status_toast = Some((false, err.to_string()));
+                return;
+            }
+        }
+        self.workspace_mode = WorkspaceMode::Setup;
+        self.active_dock_tab = SharedString::from("discover");
+        self.active_module_tab = Some("mod.overlay-builder".to_string());
+        self.overlay_panel_tab = dock_tab.min(2);
+        self.hub_open = true;
+        self.focus_mode = false;
+        self.template_gallery_open = open_modal;
     }
 
     pub fn apply_layout_preset(&mut self, preset: LayoutPreset) {
@@ -3314,6 +3340,11 @@ impl KansoCastApp {
                 .border_t(t.border_w);
         }
 
+        let tight_dock = dock_w_opt.is_some_and(|w| w < 312.0);
+        let tpl_active = self.template_gallery_open
+            || (self.active_dock_tab.as_ref() == "discover"
+                && self.active_module_tab.as_deref() == Some("mod.overlay-builder"));
+
         base
             .p_2()
             .bg(t.bg_panel)
@@ -3328,28 +3359,57 @@ impl KansoCastApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
+                    .gap_1()
                     .child(section_heading(
                         t,
                         icons::SIDEBAR_SIMPLE,
-                        "Setup Studio",
+                        if tight_dock { "Setup" } else { "Setup Studio" },
                         t.accent,
                     ))
                     .child(
-                        pill_icon_button(
-                            "setup-switch-onair",
-                            t,
-                            icons::CHAT,
-                            "On-Air",
-                            false,
-                            t.ok,
-                        )
-                        .px_2()
-                        .py_0p5()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.workspace_mode = WorkspaceMode::OnAir;
-                            this.save_layout_if_enabled();
-                            cx.notify();
-                        })),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                with_tooltip(
+                                    pill_icon_button(
+                                        "setup-open-templates",
+                                        t,
+                                        icons::SPARKLE,
+                                        "Template",
+                                        tpl_active,
+                                        t.accent2,
+                                    )
+                                    .px_2()
+                                    .py_0p5(),
+                                    "Galeri 19 Template Overlay Broadcast Gratis",
+                                    None,
+                                    t,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_template_studio(true, 0);
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                pill_icon_button(
+                                    "setup-switch-onair",
+                                    t,
+                                    icons::CHAT,
+                                    "On-Air",
+                                    false,
+                                    t.ok,
+                                )
+                                .px_2()
+                                .py_0p5()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.workspace_mode = WorkspaceMode::OnAir;
+                                    this.save_layout_if_enabled();
+                                    cx.notify();
+                                })),
+                            ),
                     ),
             )
             .child(tab_bar)
@@ -6071,6 +6131,8 @@ impl gpui::Render for KansoCastApp {
                     this.source_menu_open = false;
                     this.app_audio_menu_open = false;
                     this.shortcuts_open = false;
+                    this.template_gallery_open = false;
+                    this.overlay_dup_prompt_open = false;
                     this.armed_action = None;
                     this.inputs.blur();
                     cx.notify();
@@ -6587,6 +6649,11 @@ impl gpui::Render for KansoCastApp {
             .when(self.onboarding_open, |el| el.child(self.render_onboarding_modal(&t, cx)))
             .when(self.shortcuts_open, |el| {
                 el.child(render_shortcuts_modal(self, &t, cx))
+            })
+            .when(self.template_gallery_open, |el| {
+                el.child(crate::template_studio::render_template_gallery_modal(
+                    self, &t, vp_w, vp_h, cx,
+                ))
             })
             .when(self.cmd_palette_open, |el| {
                 el.child(render_command_palette(self, &t, cx))

@@ -71,9 +71,117 @@ fn render_main_viewport(
     Ok(())
 }
 
+fn render_template_screenshots(
+    cx: &mut HeadlessAppContext,
+    controller: &Arc<StudioController>,
+    out_dir: &PathBuf,
+) -> anyhow::Result<()> {
+    let ovl_was_installed = controller.is_module_installed("mod.overlay-builder");
+    let _ = controller.install_module("mod.overlay-builder");
+    let prev_active_pack = controller.active_overlay_pack_id();
+
+    // 1. Dark Gallery Modal (Obsidian Craft 1380x860)
+    controller.set_active_overlay_pack(Some("pack-solari-07".to_string()));
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("01_gallery_modal_dark_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.open_template_studio(true, 0);
+            app.overlay_template_category = SharedString::from("Semua");
+            app.selected_overlay_template_id = Some("tpl-cyberpunk-oni".to_string());
+        },
+    )?;
+
+    // 2. Light Laptop Gallery Modal (Alabaster Studio 1280x720)
+    controller.set_active_overlay_pack(Some("pack-cozy-grove".to_string()));
+    render_main_viewport(
+        cx,
+        controller,
+        1280.0,
+        720.0,
+        &out_dir.join("02_gallery_modal_light_1280x720.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Alabaster Studio (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::LaptopSingle);
+            app.open_template_studio(true, 0);
+            app.overlay_template_category = SharedString::from("Anti-Mainstream");
+            app.selected_overlay_template_id = Some("tpl-solari-07".to_string());
+            app.overlay_dup_prompt_open = true;
+        },
+    )?;
+
+    // 3. Dark Right Dock — Edit Aktif Tab beside Live Canvas (1380x860)
+    controller.set_active_overlay_pack(Some("pack-cozy-grove".to_string()));
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("03_dock_edit_aktif_dark_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.open_template_studio(false, 1);
+            kansocast::template_studio::sync_widget_inputs_from_pack(app, "pack-cozy-grove", 0);
+        },
+    )?;
+
+    // 4. Light Right Dock — Galeri Tab with Expanded Opsi (Alabaster Studio 1380x860)
+    controller.set_active_overlay_pack(Some("pack-solari-07".to_string()));
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("04_dock_galeri_light_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Alabaster Studio (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.open_template_studio(false, 0);
+            app.overlay_template_category = SharedString::from("Semua");
+            app.selected_overlay_template_id = Some("tpl-nocturne-seance".to_string());
+        },
+    )?;
+
+    // 5. Dark Laptop Right Dock — Kelola & AI Tab (1280x720)
+    controller.set_active_overlay_pack(None);
+    render_main_viewport(
+        cx,
+        controller,
+        1280.0,
+        720.0,
+        &out_dir.join("05_dock_kelola_ai_dark_1280x720.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::LaptopSingle);
+            app.open_template_studio(false, 2);
+        },
+    )?;
+
+    controller.set_active_overlay_pack(prev_active_pack);
+    if !ovl_was_installed {
+        let _ = controller.uninstall_module("mod.overlay-builder");
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
-    let out_dir = std::env::args()
-        .nth(1)
+    let raw_args: Vec<String> = std::env::args().collect();
+    let templates_mode = raw_args.iter().any(|a| a == "--templates");
+    let out_dir = raw_args
+        .iter()
+        .skip(1)
+        .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("screenshots"));
     std::fs::create_dir_all(&out_dir)?;
@@ -147,6 +255,19 @@ fn main() -> anyhow::Result<()> {
         "Resolved Phosphor font family: {}",
         kansocast::icons::phosphor_font_family()
     );
+
+    if templates_mode {
+        render_template_screenshots(&mut cx, &controller, &out_dir)?;
+        controller.set_studio_mode(false);
+        controller.apply_profile_snapshot(original_profile);
+        if !chat_was_installed {
+            let _ = controller.uninstall_module("mod.live-chat-pro");
+        }
+        controller.save_profile();
+        controller.shutdown();
+        drop(cx);
+        return Ok(());
+    }
 
     // 1. Ultrawide 21:9 (2560x1080): 3 columns + Dual Right Dock + Direct Canvas Overlay
     let pip_1 = pip_id.clone();

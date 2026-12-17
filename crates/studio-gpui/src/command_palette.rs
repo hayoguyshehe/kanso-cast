@@ -656,16 +656,7 @@ pub fn execute_action(
             app.focus_mode = false;
         }
         PaletteAction::OpenOverlayTemplates => {
-            if !app.controller.is_module_installed("mod.overlay-builder") {
-                if let Err(err) = app.controller.install_module("mod.overlay-builder") {
-                    app.status_toast = Some((false, err.to_string()));
-                    return;
-                }
-            }
-            app.active_dock_tab = SharedString::from("discover");
-            app.active_module_tab = Some("mod.overlay-builder".to_string());
-            app.hub_open = true;
-            app.focus_mode = false;
+            app.open_template_studio(true, 0);
         }
         PaletteAction::OpenOptimizer => {
             app.optimizer_open = true;

@@ -43,19 +43,20 @@ use parking_lot::{Mutex, RwLock};
 use plugin_runtime::{load_kansotheme, PluginManager};
 use kanso_modules::{
     builtin_overlay_presets, compile_to_overlay_batch, default_deck_buttons,
-    default_user_templates_dir, detect_system_edge_or_chrome, duplicate_html_template,
-    generate_pack_with_ai, generate_seo, generate_seo_offline_template,
-    list_available_html_templates, list_media_clips, load_ai_config, load_overlay_packs_merged,
-    parse_model3_json, probe_asio_drivers, reset_html_template_to_default,
-    resolve_bundled_templates_dir, save_ai_config, save_overlay_packs, seed_html_templates,
-    synthesize_windows_tts_48k_stereo, AiByokConfig, AsioDriverInfo, AutoSceneSwitcherService,
-    AutoSubtitleService, BrowserSourceConfig, BrowserSourceService, CastDeviceService, CastStats,
-    ChatConnectorStatus, ClipExportMode, ClipExportRequest, ClipFileEntry, ClipJobStatus,
-    ClipTrimmerService, CubismSdkProbeResult, ForegroundWindowInfo, GuestCollabService,
-    GuestSlotStatus, HtmlOverlayTemplate, Live2dHybridService, LiveChatProService, Model3Summary,
-    ModuleManager, OverlayTemplateServer, PngTuberConfig, PngTuberService, PngTuberState,
-    SceneSwitchRule, SoundPad, SoundboardTtsService, StreamDeckService, SubtitleConfig,
-    SubtitleCue, VirtualCamService, VirtualCamStats, VmcTrackingState, VrmConfig, VrmVtuberService,
+    default_user_templates_dir, delete_custom_html_template, detect_system_edge_or_chrome,
+    duplicate_html_template, generate_pack_with_ai, generate_seo,
+    generate_seo_offline_template, is_builtin_overlay_pack_id, list_available_html_templates,
+    list_media_clips, load_ai_config, load_overlay_packs_merged, parse_model3_json,
+    probe_asio_drivers, reset_html_template_to_default, resolve_bundled_templates_dir,
+    save_ai_config, save_overlay_packs, seed_html_templates, synthesize_windows_tts_48k_stereo,
+    AiByokConfig, AsioDriverInfo, AutoSceneSwitcherService, AutoSubtitleService,
+    BrowserSourceConfig, BrowserSourceService, CastDeviceService, CastStats, ChatConnectorStatus,
+    ClipExportMode, ClipExportRequest, ClipFileEntry, ClipJobStatus, ClipTrimmerService,
+    CubismSdkProbeResult, ForegroundWindowInfo, GuestCollabService, GuestSlotStatus,
+    HtmlOverlayTemplate, Live2dHybridService, LiveChatProService, Model3Summary, ModuleManager,
+    OverlayTemplateServer, PngTuberConfig, PngTuberService, PngTuberState, SceneSwitchRule,
+    SoundPad, SoundboardTtsService, StreamDeckService, SubtitleConfig, SubtitleCue,
+    VirtualCamService, VirtualCamStats, VmcTrackingState, VrmConfig, VrmVtuberService,
     VtsHotkeyInfo, MAX_GUEST_SLOTS,
 };
 use tracing::{info, warn};
@@ -2786,6 +2787,27 @@ impl StudioController {
         Ok(copy)
     }
 
+    pub fn delete_custom_overlay_pack(&self, pack_id: &str) -> Result<()> {
+        if is_builtin_overlay_pack_id(pack_id) {
+            return Err(anyhow::anyhow!(
+                "Preset overlay bawaan tidak dapat dihapus (gunakan Reset Bawaan)."
+            ));
+        }
+        {
+            let mut packs = self.overlay_packs.write();
+            let before = packs.len();
+            packs.retain(|p| p.id != pack_id);
+            if packs.len() == before {
+                return Err(anyhow::anyhow!("Pack kustom '{pack_id}' tidak ditemukan"));
+            }
+            let _ = save_overlay_packs(&packs, &overlay_packs_file_path());
+        }
+        if self.active_overlay_pack_id.read().as_deref() == Some(pack_id) {
+            *self.active_overlay_pack_id.write() = None;
+        }
+        Ok(())
+    }
+
     pub fn ensure_overlay_template_server(&self) -> Result<String> {
         if !self.is_module_installed("mod.overlay-builder") {
             let _ = self.install_module("mod.overlay-builder");
@@ -2848,6 +2870,97 @@ impl StudioController {
         let bundled = resolve_bundled_templates_dir()
             .ok_or_else(|| anyhow::anyhow!("Folder sumber template bawaan tidak ditemukan"))?;
         reset_html_template_to_default(&bundled, &user_dir, filename)
+    }
+
+    pub fn delete_custom_html_overlay_template(&self, filename: &str) -> Result<()> {
+        let user_dir = default_user_templates_dir();
+        delete_custom_html_template(&user_dir, filename)
+    }
+
+    pub fn active_html_template_filename(&self) -> Option<String> {
+        let (cfg, _, _, _) = self.browser_source_info()?;
+        let base_match = self
+            .overlay_templates_base_url()
+            .is_some_and(|b| cfg.url.starts_with(&b));
+        if !base_match && !cfg.url.starts_with("http://127.0.0.1:") {
+            return None;
+        }
+        let target_scene_id = if self.is_studio_mode() {
+            self.preview_scene_id()
+        } else {
+            self.active_scene_id()
+        };
+        let has_enabled_layer = self.scenes.read().iter().any(|s| {
+            s.id == target_scene_id
+                && s.layers.iter().any(|l| {
+                    l.enabled
+                        && matches!(
+                            &l.source_kind,
+                            SourceKind::ModuleFeed { module_id, feed_id }
+                                if module_id == "mod.browser-source" && feed_id == "web"
+                        )
+                })
+        });
+        if !has_enabled_layer {
+            return None;
+        }
+        let raw_tail = cfg.url.rsplit('/').next()?.split('?').next()?.trim();
+        if raw_tail.ends_with(".html") || raw_tail.ends_with(".htm") {
+            Some(raw_tail.to_string())
+        } else {
+            None
+        }
+    }
+
+    pub fn deactivate_html_template_on_scene(&self, scene_id: &str) -> bool {
+        let has_target = self.scenes.read().iter().any(|s| {
+            s.id == scene_id
+                && s.layers.iter().any(|l| {
+                    matches!(
+                        &l.source_kind,
+                        SourceKind::ModuleFeed { module_id, feed_id }
+                            if module_id == "mod.browser-source" && feed_id == "web"
+                    )
+                })
+        });
+        if !has_target {
+            return false;
+        }
+        self.push_undo_snapshot();
+        let mut changed = false;
+        {
+            let mut scenes = self.scenes.write();
+            if let Some(scene) = scenes.iter_mut().find(|s| s.id == scene_id) {
+                let orig_len = scene.layers.len();
+                scene.layers.retain(|l| {
+                    !(l.name.starts_with("Overlay:")
+                        && matches!(
+                            &l.source_kind,
+                            SourceKind::ModuleFeed { module_id, feed_id }
+                                if module_id == "mod.browser-source" && feed_id == "web"
+                        ))
+                });
+                if scene.layers.len() != orig_len {
+                    changed = true;
+                }
+                for layer in &mut scene.layers {
+                    if layer.enabled
+                        && matches!(
+                            &layer.source_kind,
+                            SourceKind::ModuleFeed { module_id, feed_id }
+                                if module_id == "mod.browser-source" && feed_id == "web"
+                        )
+                    {
+                        layer.enabled = false;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.save_profile();
+        }
+        changed
     }
 
     pub fn apply_html_template_to_browser_source(

@@ -45,11 +45,11 @@ pub use live2d_vtuber::{
 pub use live_chat_pro::{ChatConnectorStatus, LiveChatProService};
 pub use overlay_builder::{
     builtin_html_overlay_templates, builtin_overlay_presets, compile_to_overlay_batch,
-    default_user_templates_dir, duplicate_html_template, generate_pack_with_ai,
-    list_available_html_templates, load_overlay_pack, load_overlay_packs_merged,
-    offline_pack_from_prompt, reset_html_template_to_default, resolve_bundled_templates_dir,
-    save_overlay_pack, save_overlay_packs, seed_html_templates, HtmlOverlayTemplate,
-    OverlayTemplateServer,
+    default_user_templates_dir, delete_custom_html_template, duplicate_html_template,
+    generate_pack_with_ai, is_builtin_overlay_pack_id, list_available_html_templates,
+    load_overlay_pack, load_overlay_packs_merged, offline_pack_from_prompt,
+    reset_html_template_to_default, resolve_bundled_templates_dir, save_overlay_pack,
+    save_overlay_packs, seed_html_templates, HtmlOverlayTemplate, OverlayTemplateServer,
 };
 pub use pngtuber::{PngTuberConfig, PngTuberService, PngTuberState};
 pub use registry::{

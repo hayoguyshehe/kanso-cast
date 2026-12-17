@@ -72,6 +72,11 @@ pub enum ArmedAction {
     StopLive,
     DeleteScene(String),
     DeleteLayer(String, String),
+    ResetHtmlTemplate(String),
+    DeleteHtmlTemplate(String),
+    ResetOverlayPack(String),
+    DeleteOverlayPack(String),
+    DeleteOverlayWidget(String, usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

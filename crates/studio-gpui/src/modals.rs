@@ -757,7 +757,32 @@ pub fn render_source_add_popover(
         ("Live Chat Overlay", SourceKind::ChatOverlay, LayerTransform::pip_bottom_right()),
     ];
 
-    let mut list = div().w_full().flex().flex_col().gap_1();
+    let mut list = div()
+        .id("src-pop-scroll")
+        .max_h(px(410.0))
+        .w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            pill_icon_button(
+                "add-src-templates-19",
+                t,
+                icons::SPARKLE,
+                "Template Overlay (19 Gratis)",
+                true,
+                t.accent2,
+            )
+            .w_full()
+            .justify_start()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.source_menu_open = false;
+                this.open_template_studio(true, 0);
+                cx.notify();
+            })),
+        )
+        .child(div().h(px(1.0)).w_full().my_0p5().bg(t.hairline));
     for (idx, (lbl, kind, tr)) in catalog.into_iter().enumerate() {
         let lbl_owned = lbl.to_string();
         list = list.child(

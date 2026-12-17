@@ -754,6 +754,33 @@ pub fn reset_html_template_to_default(
     Ok(())
 }
 
+/// Deletes a user-created custom `.html` template inside `user_dir` while protecting built-in templates and `index.html`.
+pub fn delete_custom_html_template(user_dir: &Path, filename: &str) -> Result<()> {
+    if !is_safe_single_filename(filename) {
+        return Err(anyhow!("Nama file template tidak valid: '{filename}'"));
+    }
+    let is_builtin = filename.eq_ignore_ascii_case("index.html")
+        || BUILTIN_TEMPLATE_SPECS
+            .iter()
+            .any(|spec| spec.filename == filename);
+    if is_builtin {
+        return Err(anyhow!(
+            "Template bawaan '{filename}' dilindungi dan tidak dapat dihapus (gunakan Reset Bawaan)."
+        ));
+    }
+    let target = user_dir.join(filename);
+    if !target.is_file() {
+        return Err(anyhow!("File template kustom '{filename}' tidak ditemukan"));
+    }
+    fs::remove_file(&target)?;
+    Ok(())
+}
+
+/// Returns `true` when `pack_id` belongs to a built-in native overlay pack preset.
+pub fn is_builtin_overlay_pack_id(pack_id: &str) -> bool {
+    builtin_overlay_presets().iter().any(|p| p.id == pack_id)
+}
+
 /// Loads persisted native overlay packs and merges any newly added built-in presets cleanly.
 pub fn load_overlay_packs_merged(path: &Path) -> Vec<CustomOverlayPack> {
     let mut packs = fs::read_to_string(path)
@@ -1350,6 +1377,40 @@ mod tests {
         );
 
         srv.stop();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn deletes_custom_html_template_while_protecting_builtins() {
+        let dir = std::env::temp_dir().join(format!("kanso_tpl_del_{}", uuid::Uuid::new_v4()));
+        let user = dir.join("user");
+        fs::create_dir_all(&user).unwrap();
+        fs::write(user.join("index.html"), "<html>hub</html>").unwrap();
+        fs::write(
+            user.join("solari_airport_broadcast_studio.html"),
+            "<html><title>Solari</title></html>",
+        )
+        .unwrap();
+
+        let dup = duplicate_html_template(&user, "solari_airport_broadcast_studio.html", "Airport Edit")
+            .expect("duplicate");
+        assert!(list_available_html_templates(&user)
+            .iter()
+            .any(|t| t.filename == dup.filename));
+
+        assert!(delete_custom_html_template(&user, "solari_airport_broadcast_studio.html").is_err());
+        assert!(delete_custom_html_template(&user, "index.html").is_err());
+        assert!(delete_custom_html_template(&user, "../evil.html").is_err());
+
+        delete_custom_html_template(&user, &dup.filename).expect("delete custom");
+        assert!(!user.join(&dup.filename).exists());
+        assert!(!list_available_html_templates(&user)
+            .iter()
+            .any(|t| t.filename == dup.filename));
+
+        assert!(is_builtin_overlay_pack_id("pack-solari-07"));
+        assert!(!is_builtin_overlay_pack_id("pack-custom-123"));
+
         let _ = fs::remove_dir_all(dir);
     }
 }
