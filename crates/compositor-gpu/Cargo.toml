@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 core-types = { path = "../core-types" }
-wgpu = "24"
+wgpu = { version = "24", default-features = false, features = ["wgsl", "dx12", "metal"] }
 pollster = "0.4"
 bytemuck.workspace = true
 fast_image_resize.workspace = true

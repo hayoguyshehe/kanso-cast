@@ -500,44 +500,50 @@ pub fn builtin_overlay_presets() -> Vec<CustomOverlayPack> {
     presets
 }
 
+fn probe_templates_bundle(templates_root: &Path) -> Option<PathBuf> {
+    let dir = templates_root.join("broadcast-overlays");
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    let archive = templates_root.join("broadcast-overlays.zip");
+    if archive.is_file() {
+        return Some(archive);
+    }
+    None
+}
+
 pub fn resolve_bundled_templates_dir_with(
     env_dir: Option<PathBuf>,
     cwd: Option<PathBuf>,
     exe_path: Option<PathBuf>,
 ) -> Option<PathBuf> {
     if let Some(p) = env_dir {
-        let sub = p.join("broadcast-overlays");
-        if sub.exists() {
-            return Some(sub);
+        if let Some(found) = probe_templates_bundle(&p) {
+            return Some(found);
         }
         if p.exists() {
             return Some(p);
         }
     }
     if let Some(c) = cwd {
-        let candidate = c.join("templates").join("broadcast-overlays");
-        if candidate.exists() {
-            return Some(candidate);
+        if let Some(found) = probe_templates_bundle(&c.join("templates")) {
+            return Some(found);
         }
     }
     if let Some(exe) = exe_path {
         if let Some(exe_dir) = exe.parent() {
-            let beside = exe_dir.join("templates").join("broadcast-overlays");
-            if beside.exists() {
-                return Some(beside);
+            if let Some(found) = probe_templates_bundle(&exe_dir.join("templates")) {
+                return Some(found);
             }
             if let Some(contents_dir) = exe_dir.parent() {
-                let macos_res = contents_dir
-                    .join("Resources")
-                    .join("templates")
-                    .join("broadcast-overlays");
-                if macos_res.exists() {
-                    return Some(macos_res);
+                if let Some(found) =
+                    probe_templates_bundle(&contents_dir.join("Resources").join("templates"))
+                {
+                    return Some(found);
                 }
                 if let Some(ws_root) = contents_dir.parent() {
-                    let ws_tpl = ws_root.join("templates").join("broadcast-overlays");
-                    if ws_tpl.exists() {
-                        return Some(ws_tpl);
+                    if let Some(found) = probe_templates_bundle(&ws_root.join("templates")) {
+                        return Some(found);
                     }
                 }
             }
@@ -572,28 +578,130 @@ fn is_safe_single_filename(name: &str) -> bool {
         && !name.contains('\0')
 }
 
-/// Copies read-only bundled HTML templates into `user_dir` without overwriting user customizations.
+fn is_html_filename(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+}
+
+fn is_zip_bundle_path(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+fn safe_zip_template_entry_name(raw_name: &str) -> Option<String> {
+    if raw_name.ends_with('/')
+        || raw_name.ends_with('\\')
+        || raw_name.starts_with('/')
+        || raw_name.starts_with('\\')
+        || raw_name.contains("..")
+        || raw_name.contains(':')
+        || raw_name.contains('\0')
+    {
+        return None;
+    }
+    let parts: Vec<&str> = raw_name
+        .split(['/', '\\'])
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    let fname = match parts.as_slice() {
+        [single] => *single,
+        [parent, child] if *parent == "broadcast-overlays" => *child,
+        _ => return None,
+    };
+    if is_safe_single_filename(fname) && is_allowed_template_ext(fname) {
+        Some(fname.to_string())
+    } else {
+        None
+    }
+}
+
+fn read_zip_template_entry(zip_path: &Path, filename: &str) -> Result<Option<Vec<u8>>> {
+    if !is_safe_single_filename(filename) || !is_allowed_template_ext(filename) {
+        return Ok(None);
+    }
+    let file = fs::File::open(zip_path)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+    for idx in 0..archive.len() {
+        let entry = archive.by_index(idx)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(raw_name) = entry.name().ok().map(|s| s.into_owned()) else {
+            continue;
+        };
+        let Some(candidate) = safe_zip_template_entry_name(&raw_name) else {
+            continue;
+        };
+        if candidate == filename {
+            const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+            if entry.size() > MAX_ENTRY_BYTES {
+                return Err(anyhow!(
+                    "Template archive entry '{filename}' exceeds max size limit"
+                ));
+            }
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry.take(MAX_ENTRY_BYTES).read_to_end(&mut buf)?;
+            return Ok(Some(buf));
+        }
+    }
+    Ok(None)
+}
+
+/// Copies read-only bundled HTML templates (from a directory or `.zip` bundle) into `user_dir`
+/// without overwriting user customizations.
 pub fn seed_html_templates(bundled_dir: Option<&Path>, user_dir: &Path) -> Result<usize> {
     fs::create_dir_all(user_dir)?;
-    let Some(src_dir) = bundled_dir else {
+    let Some(src_path) = bundled_dir else {
         return Ok(0);
     };
-    if !src_dir.exists() {
+    if !src_path.exists() {
         return Ok(0);
     }
     let mut copied = 0usize;
-    for entry in fs::read_dir(src_dir)? {
+    if is_zip_bundle_path(src_path) {
+        let file = fs::File::open(src_path)?;
+        let mut archive = zip::ZipArchive::new(file)?;
+        for idx in 0..archive.len() {
+            let entry = archive.by_index(idx)?;
+            if entry.is_dir() {
+                continue;
+            }
+            let Some(raw_name) = entry.name().ok().map(|s| s.into_owned()) else {
+                continue;
+            };
+            let Some(fname) = safe_zip_template_entry_name(&raw_name) else {
+                continue;
+            };
+            if !is_html_filename(&fname) {
+                continue;
+            }
+            let dst_path = user_dir.join(&fname);
+            if !dst_path.exists() {
+                const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+                let mut buf = Vec::with_capacity(entry.size().min(MAX_ENTRY_BYTES) as usize);
+                entry.take(MAX_ENTRY_BYTES).read_to_end(&mut buf)?;
+                fs::write(dst_path, buf)?;
+                copied += 1;
+            }
+        }
+        return Ok(copied);
+    }
+    if !src_path.is_dir() {
+        return Ok(0);
+    }
+    for entry in fs::read_dir(src_path)? {
         let entry = entry?;
         if !entry.file_type()?.is_file() {
             continue;
         }
         let name_os = entry.file_name();
         let name = name_os.to_string_lossy();
-        let is_html = Path::new(name.as_ref())
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-        if !is_html {
+        if !is_html_filename(name.as_ref()) {
             continue;
         }
         let dst_path = user_dir.join(&name_os);
@@ -729,7 +837,8 @@ pub fn duplicate_html_template(
     })
 }
 
-/// Restores a built-in `.html` template in `user_dir` back to the factory copy inside `bundled_dir`.
+/// Restores a built-in `.html` template in `user_dir` back to the factory copy inside `bundled_dir`
+/// (supporting both unpacked directories and compressed `.zip` bundles).
 pub fn reset_html_template_to_default(
     bundled_dir: &Path,
     user_dir: &Path,
@@ -745,11 +854,17 @@ pub fn reset_html_template_to_default(
     if !is_known_builtin {
         return Err(anyhow!("'{filename}' is not a built-in template"));
     }
+    fs::create_dir_all(user_dir)?;
+    if is_zip_bundle_path(bundled_dir) {
+        let bytes = read_zip_template_entry(bundled_dir, filename)?
+            .ok_or_else(|| anyhow!("Bundled template '{filename}' missing in archive {:?}", bundled_dir))?;
+        fs::write(user_dir.join(filename), bytes)?;
+        return Ok(());
+    }
     let src = bundled_dir.join(filename);
     if !src.is_file() {
         return Err(anyhow!("Bundled template source missing: {:?}", src));
     }
-    fs::create_dir_all(user_dir)?;
     fs::copy(src, user_dir.join(filename))?;
     Ok(())
 }
@@ -984,15 +1099,20 @@ fn serve_template_request(
     }
 
     let candidate_user = user_dir.join(filename);
-    let file_path = if candidate_user.is_file() {
-        Some(candidate_user)
+    let body_bytes = if candidate_user.is_file() {
+        fs::read(candidate_user).ok()
+    } else if let Some(b) = bundled_dir {
+        if is_zip_bundle_path(b) {
+            read_zip_template_entry(b, filename).ok().flatten()
+        } else {
+            let p = b.join(filename);
+            if p.is_file() { fs::read(p).ok() } else { None }
+        }
     } else {
-        bundled_dir
-            .map(|b| b.join(filename))
-            .filter(|p| p.is_file())
+        None
     };
 
-    match file_path.and_then(|p| fs::read(p).ok()) {
+    match body_bytes {
         Some(bytes) => {
             let ct = content_type_for_filename(filename);
             if method == "HEAD" {
@@ -1410,6 +1530,74 @@ mod tests {
 
         assert!(is_builtin_overlay_pack_id("pack-solari-07"));
         assert!(!is_builtin_overlay_pack_id("pack-custom-123"));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn seeds_resets_and_serves_html_templates_from_zip_archive() {
+        let dir = std::env::temp_dir().join(format!("kanso_tpl_zip_{}", uuid::Uuid::new_v4()));
+        let tpl_root = dir.join("templates");
+        let user = dir.join("user");
+        fs::create_dir_all(&tpl_root).unwrap();
+        let zip_path = tpl_root.join("broadcast-overlays.zip");
+
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("index.html", opts).unwrap();
+            writer.write_all(b"<html><title>ZipHub</title></html>").unwrap();
+            writer
+                .start_file("solari_airport_broadcast_studio.html", opts)
+                .unwrap();
+            writer
+                .write_all(b"<html><title>Solari Zip</title><body>ZIP_ORIG</body></html>")
+                .unwrap();
+            // Zip-slip / unexpected nesting must be ignored cleanly
+            writer.start_file("../evil.html", opts).unwrap();
+            writer.write_all(b"bad").unwrap();
+            writer.finish().unwrap();
+        }
+
+        let resolved = resolve_bundled_templates_dir_with(None, Some(dir.clone()), None)
+            .expect("resolve templates/broadcast-overlays.zip");
+        assert_eq!(resolved, zip_path);
+
+        let seeded = seed_html_templates(Some(&resolved), &user).expect("seed zip");
+        assert_eq!(seeded, 2);
+        assert!(user.join("index.html").is_file());
+        assert!(user.join("solari_airport_broadcast_studio.html").is_file());
+        assert!(!dir.join("evil.html").exists());
+
+        // Edits preserved across re-seed
+        fs::write(user.join("solari_airport_broadcast_studio.html"), "USER_EDIT").unwrap();
+        assert_eq!(seed_html_templates(Some(&resolved), &user).unwrap(), 0);
+        assert_eq!(
+            fs::read_to_string(user.join("solari_airport_broadcast_studio.html")).unwrap(),
+            "USER_EDIT"
+        );
+
+        // Reset restores from zip archive
+        reset_html_template_to_default(&resolved, &user, "solari_airport_broadcast_studio.html")
+            .expect("reset from zip");
+        assert!(fs::read_to_string(user.join("solari_airport_broadcast_studio.html"))
+            .unwrap()
+            .contains("ZIP_ORIG"));
+
+        // Localhost server falls back to zip entry even when user copy is absent
+        fs::remove_file(user.join("index.html")).unwrap();
+        let mut srv = OverlayTemplateServer::start(0, user.clone(), Some(resolved.clone()))
+            .expect("start server with zip");
+        let body = ureq::get(&srv.hub_url())
+            .call()
+            .expect("GET hub")
+            .into_body()
+            .read_to_string()
+            .unwrap();
+        assert!(body.contains("ZipHub"));
+        srv.stop();
 
         let _ = fs::remove_dir_all(dir);
     }

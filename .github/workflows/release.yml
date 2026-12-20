@@ -29,15 +29,21 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Install FFmpeg & NSIS
+      - name: Cache Windows FFmpeg 9.1 Essentials Runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kansocast/ffmpeg-9.1-win64-essentials
+          key: win64-ffmpeg-9.1-essentials-b9bbbb3a
+
+      - name: Install NSIS & Fetch Pinned FFmpeg 9.1 Essentials
         run: |
-          choco install ffmpeg nsis -y --no-progress
+          choco install nsis -y --no-progress
           echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
-          $realFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if ($realFfmpeg) {
-            & $realFfmpeg -version | Select-Object -First 1
-            echo "KANSO_FFMPEG_PATH=$realFfmpeg" >> $env:GITHUB_ENV
-            echo (Split-Path -Parent $realFfmpeg) >> $env:GITHUB_PATH
+          $ffmpegExe = (pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-win-ffmpeg.ps1 | Select-Object -Last 1).Trim()
+          if ($ffmpegExe -and (Test-Path $ffmpegExe)) {
+            & $ffmpegExe -version | Select-Object -First 1
+            echo "KANSO_FFMPEG_PATH=$ffmpegExe" >> $env:GITHUB_ENV
+            echo (Split-Path -Parent $ffmpegExe) >> $env:GITHUB_PATH
           }
 
       - name: Run Full Pure Rust Workspace Tests

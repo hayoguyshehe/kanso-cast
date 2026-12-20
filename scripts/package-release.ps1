@@ -22,7 +22,7 @@ if (-not (Test-Path $exeSrc)) {
     throw "Release binary not found at $exeSrc"
 }
 
-Write-Host '2/5 Staging distribution layout...'
+Write-Host '2/5 Staging distribution layout (with compressed broadcast-overlays.zip)...'
 if (Test-Path $stageDir) {
     Remove-Item -Recurse -Force $stageDir
 }
@@ -31,8 +31,12 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'runtime') | Out-
 
 Copy-Item $exeSrc (Join-Path $stageDir 'kansocast.exe')
 Copy-Item -Recurse (Join-Path $root 'plugins') (Join-Path $stageDir 'plugins')
-if (Test-Path (Join-Path $root 'templates')) {
-    Copy-Item -Recurse (Join-Path $root 'templates') (Join-Path $stageDir 'templates')
+$tplSrc = Join-Path $root 'templates\broadcast-overlays'
+if (Test-Path $tplSrc) {
+    $tplStageDir = Join-Path $stageDir 'templates'
+    New-Item -ItemType Directory -Force -Path $tplStageDir | Out-Null
+    $tplZip = Join-Path $tplStageDir 'broadcast-overlays.zip'
+    Compress-Archive -Path "$tplSrc\*" -DestinationPath $tplZip -CompressionLevel Optimal
 }
 foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'CODE_SIGNING_POLICY.md', 'THIRD_PARTY_NOTICES.md', 'ARCHITECTURE.md', 'PLUGIN_SDK.md')) {
     $p = Join-Path $root $doc
@@ -41,26 +45,23 @@ foreach ($doc in @('README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'CODE_
     }
 }
 
-Write-Host '3/5 Bundling zero-dependency FFmpeg/FFprobe runtime...'
-$chocoFfmpeg = Get-ChildItem -Path 'C:\ProgramData\chocolatey\lib\ffmpeg*\tools\ffmpeg\bin\ffmpeg.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-$ffmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+Write-Host '3/5 Bundling zero-dependency FFmpeg Essentials runtime (ffprobe excluded)...'
 $ffmpegSrc = if ($env:KANSO_FFMPEG_PATH -and (Test-Path $env:KANSO_FFMPEG_PATH)) {
     $env:KANSO_FFMPEG_PATH
-} elseif ($chocoFfmpeg -and (Test-Path $chocoFfmpeg)) {
-    $chocoFfmpeg
-} elseif ($ffmpegCmd) {
-    $ffmpegCmd.Source
 } else {
-    $null
+    & (Join-Path $PSScriptRoot 'fetch-win-ffmpeg.ps1') -Quiet | Select-Object -Last 1
 }
 if ($ffmpegSrc -and (Test-Path $ffmpegSrc)) {
     Copy-Item $ffmpegSrc (Join-Path $stageDir 'runtime\ffmpeg.exe')
-    $ffprobeSrc = Join-Path (Split-Path -Parent $ffmpegSrc) 'ffprobe.exe'
-    if (Test-Path $ffprobeSrc) {
-        Copy-Item $ffprobeSrc (Join-Path $stageDir 'runtime\ffprobe.exe')
+    $srcParent = Split-Path -Parent $ffmpegSrc
+    foreach ($meta in @('FFMPEG_LICENSE.txt', 'FFMPEG_README.txt')) {
+        $metaPath = Join-Path $srcParent $meta
+        if (Test-Path $metaPath) {
+            Copy-Item $metaPath (Join-Path $stageDir "runtime\$meta")
+        }
     }
 } else {
-    Write-Warning 'FFmpeg binary not found via KANSO_FFMPEG_PATH or PATH; end-user will rely on system PATH.'
+    Write-Warning 'FFmpeg binary not found via KANSO_FFMPEG_PATH or fetch-win-ffmpeg.ps1; end-user will rely on system PATH.'
 }
 
 if ($env:KANSO_SIGN_PFX -and (Test-Path $env:KANSO_SIGN_PFX)) {
@@ -73,7 +74,7 @@ if ($env:KANSO_SIGN_PFX -and (Test-Path $env:KANSO_SIGN_PFX)) {
 
 $nsis = Get-Command makensis -ErrorAction SilentlyContinue
 if ($nsis) {
-    Write-Host '4/5 Building NSIS Windows Installer...'
+    Write-Host '4/5 Building NSIS Windows Installer (LZMA Solid)...'
     & $nsis.Source (Join-Path $root 'installer\kansocast.nsi')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
@@ -95,5 +96,22 @@ $exeHash = (Get-FileHash -Path (Join-Path $stageDir 'kansocast.exe') -Algorithm 
 $hashEntries += "$exeHash  KansoCast-v$version-win64/kansocast.exe"
 $hashEntries | Set-Content -Path $sumsPath -Encoding UTF8
 
+$unpackedBytes = (Get-ChildItem -Recurse -File $stageDir | Measure-Object -Property Length -Sum).Sum
+$exeMb = [math]::Round((Get-Item (Join-Path $stageDir 'kansocast.exe')).Length / 1MB, 2)
+$ffmpegMb = if (Test-Path (Join-Path $stageDir 'runtime\ffmpeg.exe')) {
+    [math]::Round((Get-Item (Join-Path $stageDir 'runtime\ffmpeg.exe')).Length / 1MB, 2)
+} else { 0 }
+$tplMb = if (Test-Path (Join-Path $stageDir 'templates\broadcast-overlays.zip')) {
+    [math]::Round((Get-Item (Join-Path $stageDir 'templates\broadcast-overlays.zip')).Length / 1MB, 2)
+} else { 0 }
+$zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)
+$unpackedMb = [math]::Round($unpackedBytes / 1MB, 2)
+
 Write-Host "Packaged cleanly -> $zipPath"
+Write-Host "Size Report: kansocast.exe=${exeMb} MB | runtime/ffmpeg.exe=${ffmpegMb} MB | templates.zip=${tplMb} MB | Unpacked=${unpackedMb} MB | Portable ZIP=${zipMb} MB"
+$setupExe = Join-Path $distRoot "KansoCast-v$version-win64-setup.exe"
+if (Test-Path $setupExe) {
+    $setupMb = [math]::Round((Get-Item $setupExe).Length / 1MB, 2)
+    Write-Host "NSIS Setup EXE: ${setupMb} MB ($setupExe)"
+}
 Get-Content $sumsPath

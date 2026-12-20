@@ -98,20 +98,18 @@ plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 cp "$TMP_WORK/KansoCast.icns" "$APP_BUNDLE/Contents/Resources/KansoCast.icns"
 
 cp "$FFMPEG_CACHE_DIR/ffmpeg" "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"
-cp "$FFMPEG_CACHE_DIR/ffprobe" "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
 cp "$FFMPEG_CACHE_DIR/FFMPEG_LICENSE.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_LICENSE.txt"
 cp "$FFMPEG_CACHE_DIR/FFMPEG_README.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_README.txt"
 if [ -f "$FFMPEG_CACHE_DIR/FFMPEG_VERSIONS.txt" ]; then
     cp "$FFMPEG_CACHE_DIR/FFMPEG_VERSIONS.txt" "$APP_BUNDLE/Contents/Resources/runtime/FFMPEG_VERSIONS.txt"
 fi
-chmod +x "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg" "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
+chmod +x "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"
 
 cp -R "$ROOT_DIR/plugins/." "$APP_BUNDLE/Contents/Resources/plugins/"
 find "$APP_BUNDLE/Contents/Resources/plugins" -name '.DS_Store' -delete
 
-if [ -d "$ROOT_DIR/templates" ]; then
-    cp -R "$ROOT_DIR/templates/." "$APP_BUNDLE/Contents/Resources/templates/"
-    find "$APP_BUNDLE/Contents/Resources/templates" -name '.DS_Store' -delete
+if [ -d "$ROOT_DIR/templates/broadcast-overlays" ]; then
+    zip -q -9 -j "$APP_BUNDLE/Contents/Resources/templates/broadcast-overlays.zip" "$ROOT_DIR/templates/broadcast-overlays/"*.html
 fi
 
 for doc in README.md CHANGELOG.md LICENSE SECURITY.md CODE_SIGNING_POLICY.md THIRD_PARTY_NOTICES.md ARCHITECTURE.md PLUGIN_SDK.md; do
@@ -123,8 +121,7 @@ done
 echo "5/7 Auditing portability (otool -L), VideoToolbox encoders, and signing bundle..."
 for binary in \
     "$APP_BUNDLE/Contents/MacOS/kansocast" \
-    "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg" \
-    "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"; do
+    "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"; do
     if otool -L "$binary" | grep -qE '(/opt/homebrew/|/usr/local/)'; then
         echo "ERROR: Non-portable dynamic library reference in $binary:" >&2
         otool -L "$binary" >&2
@@ -139,14 +136,11 @@ for required_enc in h264_videotoolbox hevc_videotoolbox libx264; do
         exit 1
     fi
 done
-"$APP_BUNDLE/Contents/Resources/runtime/ffprobe" -version >/dev/null
 
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     echo "Signing with Developer ID identity..."
     codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" \
         "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"
-    codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" \
-        "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
     codesign --force --options runtime --timestamp \
         --entitlements "$ROOT_DIR/installer/macos/entitlements.plist" \
         --sign "$APPLE_SIGNING_IDENTITY" \
@@ -154,13 +148,12 @@ if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
 else
     echo "Applying ad-hoc signature (no APPLE_SIGNING_IDENTITY provided)..."
     codesign --force --sign - "$APP_BUNDLE/Contents/Resources/runtime/ffmpeg"
-    codesign --force --sign - "$APP_BUNDLE/Contents/Resources/runtime/ffprobe"
     codesign --force --sign - "$APP_BUNDLE"
 fi
 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
-echo "6/7 Creating compressed disk image $DMG_PATH..."
+echo "6/7 Creating LZMA compressed disk image $DMG_PATH..."
 DMG_STAGE="$TMP_WORK/dmg_stage"
 mkdir -p "$DMG_STAGE"
 ditto "$APP_BUNDLE" "$DMG_STAGE/KansoCast.app"
@@ -190,8 +183,7 @@ hdiutil create \
     -volname "KansoCast v${VERSION}" \
     -srcfolder "$DMG_STAGE" \
     -ov \
-    -format UDZO \
-    -imagekey zlib-level=9 \
+    -format ULMO \
     "$DMG_PATH"
 
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
@@ -216,10 +208,11 @@ test -x "$VERIFY_MOUNT/KansoCast.app/Contents/MacOS/kansocast"
 test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Info.plist"
 test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/KansoCast.icns"
 test -x "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/runtime/ffmpeg"
-test -x "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/runtime/ffprobe"
+test ! -e "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/runtime/ffprobe"
 test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/plugins/live-hud/plugin.toml"
-test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays/index.html"
-test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays/solari_airport_broadcast_studio.html"
+test -f "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays.zip"
+unzip -l "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays.zip" | grep -q "index.html"
+unzip -l "$VERIFY_MOUNT/KansoCast.app/Contents/Resources/templates/broadcast-overlays.zip" | grep -q "solari_airport_broadcast_studio.html"
 test -L "$VERIFY_MOUNT/Applications"
 
 codesign --verify --deep --strict "$VERIFY_MOUNT/KansoCast.app"

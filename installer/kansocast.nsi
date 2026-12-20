@@ -1,3 +1,6 @@
+SetCompressor /SOLID lzma
+SetCompressorDictSize 32
+
 !define PRODUCT_NAME "KansoCast"
 !define PRODUCT_VERSION "2.3.0"
 !define PRODUCT_PUBLISHER "KansoCast Open-Source"
