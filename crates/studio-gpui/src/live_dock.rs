@@ -72,6 +72,10 @@ pub enum ArmedAction {
     StopLive,
     DeleteScene(String),
     DeleteLayer(String, String),
+    DeleteProfile(String),
+    RestoreBackup(String),
+    DeleteStreamTarget(String),
+    ClearActivityFeed,
     ResetHtmlTemplate(String),
     DeleteHtmlTemplate(String),
     ResetOverlayPack(String),
@@ -829,16 +833,31 @@ fn render_activity_tab(
                             cx.notify();
                         })),
                 )
-                .child(
-                    pill_icon_button("act-clear", t, icons::TRASH, "", false, t.danger)
-                        .px_1p5()
-                        .py_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
+                .child({
+                    let clear_armed = app.is_armed(&ArmedAction::ClearActivityFeed);
+                    pill_icon_button(
+                        "act-clear",
+                        t,
+                        icons::TRASH,
+                        if clear_armed { "Yakin?" } else { "" },
+                        clear_armed,
+                        t.danger,
+                    )
+                    .px_1p5()
+                    .py_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.arm_or_confirm(
+                            ArmedAction::ClearActivityFeed,
+                            "Klik ikon hapus sekali lagi untuk membersihkan semua aktivitas & marker",
+                        ) {
                             this.activity_feed.clear();
                             this.controller.clear_highlight_markers();
-                            cx.notify();
-                        })),
-                ),
+                            this.status_toast =
+                                Some((true, "Feed aktivitas & marker dibersihkan".into()));
+                        }
+                        cx.notify();
+                    }))
+                }),
         )
         .child(feed_scroll)
 }

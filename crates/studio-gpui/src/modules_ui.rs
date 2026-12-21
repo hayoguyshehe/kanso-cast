@@ -257,7 +257,15 @@ fn render_stream_deck(
                 .w_full()
                 .justify_start()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let _ = this.controller.deck_bind_keyboard(hid);
+                    match this.controller.deck_bind_keyboard(hid) {
+                        Ok(()) => {
+                            this.status_toast = Some((
+                                true,
+                                "Keyboard USB ke-2 terpasang sebagai Stream Deck".to_string(),
+                            ));
+                        }
+                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                    }
                     cx.notify();
                 })),
             );
@@ -360,8 +368,14 @@ fn render_cast_device(
                 pill_button("cast-adb-launch", t, "Mirror Android USB (scrcpy)", false, t.ok)
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let Err(err) = this.controller.cast_launch_android_scrcpy(None) {
-                            this.status_toast = Some((false, err.to_string()));
+                        match this.controller.cast_launch_android_scrcpy(None) {
+                            Ok(()) => {
+                                this.status_toast = Some((
+                                    true,
+                                    "Mirror Android USB (scrcpy) diluncurkan".to_string(),
+                                ));
+                            }
+                            Err(err) => this.status_toast = Some((false, err.to_string())),
                         }
                         cx.notify();
                     })),
@@ -472,26 +486,55 @@ fn render_ai_seo(app: &KansoCastApp, t: &ThemeTokens, cx: &mut Context<KansoCast
                         })),
                 )
                 .child(
-                    cta_button("ai-run-api", t, icons::MAGIC_WAND, "Generate AI", t.accent)
-                        .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let mut next_cfg = this.controller.ai_config();
-                            next_cfg.api_key = this.inputs.value("ai.api_key", &next_cfg.api_key);
-                            next_cfg.model = this.inputs.value("ai.model", &next_cfg.model);
-                            this.controller.set_ai_config(next_cfg);
-                            let req = AiSeoRequest {
-                                topic: this.inputs.value("ai.topic", "Live Stream Seru"),
-                                game_or_category: this.inputs.value("ai.game", "Gaming"),
-                                language: "Indonesia".to_string(),
-                                tone: "Energetik".to_string(),
-                                target_platform: "YouTube".to_string(),
-                            };
-                            match this.controller.run_ai_seo(&req, true) {
-                                Ok(_) => this.status_toast = Some((true, "AI SEO selesai!".to_string())),
-                                Err(err) => this.status_toast = Some((false, err.to_string())),
-                            }
-                            cx.notify();
-                        })),
+                    cta_button(
+                        "ai-run-api",
+                        t,
+                        icons::MAGIC_WAND,
+                        if app.ai_seo_busy { "Memproses AI..." } else { "Generate AI" },
+                        t.accent,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.ai_seo_busy {
+                            return;
+                        }
+                        let mut next_cfg = this.controller.ai_config();
+                        next_cfg.api_key = this.inputs.value("ai.api_key", &next_cfg.api_key);
+                        next_cfg.model = this.inputs.value("ai.model", &next_cfg.model);
+                        this.controller.set_ai_config(next_cfg);
+                        let req = AiSeoRequest {
+                            topic: this.inputs.value("ai.topic", "Live Stream Seru"),
+                            game_or_category: this.inputs.value("ai.game", "Gaming"),
+                            language: "Indonesia".to_string(),
+                            tone: "Energetik".to_string(),
+                            target_platform: "YouTube".to_string(),
+                        };
+                        this.ai_seo_busy = true;
+                        this.status_toast =
+                            Some((true, "Menghubungi provider AI untuk SEO stream...".into()));
+                        let ctrl = this.controller.clone();
+                        cx.spawn(async move |this, cx| {
+                            let res = cx
+                                .background_executor()
+                                .spawn(async move { ctrl.run_ai_seo(&req, true) })
+                                .await;
+                            let _ = this.update(cx, |app, cx| {
+                                app.ai_seo_busy = false;
+                                match res {
+                                    Ok(_) => {
+                                        app.status_toast =
+                                            Some((true, "AI SEO selesai dibuat!".to_string()));
+                                    }
+                                    Err(err) => {
+                                        app.status_toast = Some((false, err.to_string()));
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        cx.notify();
+                    })),
                 ),
         );
 
@@ -566,7 +609,15 @@ fn render_live_chat_pro(
                     pill_button("chat-tw-btn", t, "Twitch", false, t.accent2).on_click(
                         cx.listener(|this, _, _, cx| {
                             let ch = this.inputs.value("chat.twitch", "");
-                            let _ = this.controller.chat_pro_connect_twitch(&ch);
+                            match this.controller.chat_pro_connect_twitch(&ch) {
+                                Ok(()) => {
+                                    this.status_toast = Some((
+                                        true,
+                                        format!("Twitch chat '{}' dihubungkan", ch.trim()),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
                             cx.notify();
                         }),
                     ),
@@ -593,15 +644,43 @@ fn render_live_chat_pro(
                     pill_button("chat-yt-btn", t, "YouTube", false, t.danger).on_click(
                         cx.listener(|this, _, _, cx| {
                             let vid = this.inputs.value("chat.yt_video", "");
-                            let key = this.inputs.value("ai.api_key", "");
-                            if let Err(err) = this.controller.chat_pro_connect_youtube(&vid, &key) {
-                                this.status_toast = Some((false, err.to_string()));
+                            if vid.trim().is_empty() {
+                                this.status_toast = Some((
+                                    false,
+                                    "Masukkan Video ID atau URL YouTube Live terlebih dahulu"
+                                        .to_string(),
+                                ));
+                                cx.notify();
+                                return;
+                            }
+                            let key = this.inputs.value("chat.yt_api_key", "");
+                            match this
+                                .controller
+                                .chat_pro_connect_youtube(vid.trim(), key.trim())
+                            {
+                                Ok(()) => {
+                                    this.status_toast = Some((
+                                        true,
+                                        "Koneksi YouTube Live Chat dimulai".to_string(),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
                             }
                             cx.notify();
                         }),
                     ),
                 ),
         )
+        .child(render_text_input(
+            "chat-yt-key",
+            "chat.yt_api_key",
+            "YouTube Data API v3 Key (khusus YouTube Live)...",
+            "",
+            true,
+            app,
+            t,
+            cx,
+        ))
         .child(
             div()
                 .flex()
@@ -1008,20 +1087,52 @@ fn render_live2d(app: &KansoCastApp, t: &ThemeTokens, cx: &mut Context<KansoCast
                 .flex_row()
                 .gap_1()
                 .child(
-                    pill_button("l2d-sync", t, "Sync Hotkeys VTS", true, t.accent)
-                        .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let next_url = this.inputs.value("l2d.url", "ws://127.0.0.1:8001");
-                            this.controller.set_live2d_vts_url(&next_url);
-                            match this.controller.live2d_sync_hotkeys() {
-                                Ok(list) => {
-                                    this.status_toast =
-                                        Some((true, format!("{} hotkey VTS tersinkron", list.len())));
+                    pill_button(
+                        "l2d-sync",
+                        t,
+                        if app.live2d_sync_busy {
+                            "Menyinkronkan..."
+                        } else {
+                            "Sync Hotkeys VTS"
+                        },
+                        true,
+                        t.accent,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.live2d_sync_busy {
+                            return;
+                        }
+                        let next_url = this.inputs.value("l2d.url", "ws://127.0.0.1:8001");
+                        this.controller.set_live2d_vts_url(&next_url);
+                        this.live2d_sync_busy = true;
+                        this.status_toast =
+                            Some((true, "Menghubungkan ke VTube Studio...".into()));
+                        let ctrl = this.controller.clone();
+                        cx.spawn(async move |this, cx| {
+                            let res = cx
+                                .background_executor()
+                                .spawn(async move { ctrl.live2d_sync_hotkeys() })
+                                .await;
+                            let _ = this.update(cx, |app, cx| {
+                                app.live2d_sync_busy = false;
+                                match res {
+                                    Ok(list) => {
+                                        app.status_toast = Some((
+                                            true,
+                                            format!("{} hotkey VTS tersinkron", list.len()),
+                                        ));
+                                    }
+                                    Err(err) => {
+                                        app.status_toast = Some((false, err.to_string()));
+                                    }
                                 }
-                                Err(err) => this.status_toast = Some((false, err.to_string())),
-                            }
-                            cx.notify();
-                        })),
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        cx.notify();
+                    })),
                 )
                 .child(
                     pill_button("l2d-probe", t, "Cek Cubism SDK", false, t.accent2).on_click(
@@ -1055,12 +1166,52 @@ fn render_live2d(app: &KansoCastApp, t: &ThemeTokens, cx: &mut Context<KansoCast
             )
             .w_full()
             .on_click(cx.listener(move |this, _, _, cx| {
-                let _ = this.controller.live2d_trigger_hotkey(&hid);
+                if let Err(err) = this.controller.live2d_trigger_hotkey(&hid) {
+                    this.status_toast = Some((false, err.to_string()));
+                }
                 cx.notify();
             })),
         );
     }
     card
+}
+
+fn trigger_clip_export(
+    app: &mut KansoCastApp,
+    default_path: &str,
+    mode: ClipExportMode,
+    title: &str,
+) {
+    let raw_path = app.inputs.value("clip.path", default_path);
+    if raw_path.trim().is_empty() {
+        app.status_toast = Some((
+            false,
+            "Pilih atau ketik path file video (.mkv/.mp4) terlebih dahulu".to_string(),
+        ));
+        return;
+    }
+    let s: f32 = app
+        .inputs
+        .value("clip.start", "0")
+        .trim()
+        .parse()
+        .unwrap_or(-1.0);
+    let e: f32 = app
+        .inputs
+        .value("clip.end", "15")
+        .trim()
+        .parse()
+        .unwrap_or(-1.0);
+    if !s.is_finite() || !e.is_finite() || s < 0.0 || e <= s {
+        app.status_toast = Some((
+            false,
+            "Rentang waktu klip tidak valid (pastikan Akhir > Mulai >= 0)".to_string(),
+        ));
+        return;
+    }
+    app.controller
+        .clip_export_async(PathBuf::from(raw_path.trim()), s, e, mode, title.to_string());
+    app.status_toast = Some((true, format!("Memproses {title} di latar belakang...")));
 }
 
 fn render_clip_trimmer(
@@ -1075,6 +1226,8 @@ fn render_clip_trimmer(
         .first()
         .map(|m| m.path.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let def_lossless = default_path.clone();
+    let def_shorts = default_path.clone();
 
     let mut card = studio_card(t, Some(t.warn))
         .child(
@@ -1131,16 +1284,12 @@ fn render_clip_trimmer(
                 .child(
                     cta_button("clip-exp-lossless", t, icons::FILM_STRIP, "Trim Lossless", t.warn)
                         .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let p = PathBuf::from(this.inputs.value("clip.path", ""));
-                            let s: f32 = this.inputs.value("clip.start", "0").parse().unwrap_or(0.0);
-                            let e: f32 = this.inputs.value("clip.end", "15").parse().unwrap_or(15.0);
-                            this.controller.clip_export_async(
-                                p,
-                                s,
-                                e,
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            trigger_clip_export(
+                                this,
+                                &def_lossless,
                                 ClipExportMode::LosslessTrim,
-                                "Highlight".to_string(),
+                                "Highlight",
                             );
                             cx.notify();
                         })),
@@ -1148,16 +1297,12 @@ fn render_clip_trimmer(
                 .child(
                     cta_button("clip-exp-9-16", t, icons::VIDEO, "Export 9:16 Shorts", t.accent2)
                         .flex_1()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let p = PathBuf::from(this.inputs.value("clip.path", ""));
-                            let s: f32 = this.inputs.value("clip.start", "0").parse().unwrap_or(0.0);
-                            let e: f32 = this.inputs.value("clip.end", "15").parse().unwrap_or(15.0);
-                            this.controller.clip_export_async(
-                                p,
-                                s,
-                                e,
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            trigger_clip_export(
+                                this,
+                                &def_shorts,
                                 ClipExportMode::Vertical9x16,
-                                "Shorts".to_string(),
+                                "Shorts",
                             );
                             cx.notify();
                         })),
@@ -1168,6 +1313,9 @@ fn render_clip_trimmer(
         })
         .when_some(job.last_output, |el, out| {
             el.child(div().text_size(px(10.5)).text_color(t.ok).child(format!("Selesai: {}", out.display())))
+        })
+        .when_some(job.last_error, |el, err| {
+            el.child(div().text_size(px(10.5)).text_color(t.danger).child(format!("Error: {err}")))
         });
 
     for (i, item) in media.into_iter().take(4).enumerate() {
@@ -1247,10 +1395,23 @@ fn render_auto_switcher(
     let mut card = studio_card(t, Some(t.accent2));
     if let Some((enabled, fg, rules)) = app.controller.auto_switcher_state() {
         let scenes = app.controller.scenes();
-        let target_scene = scenes
-            .first()
+        let target_scene = app
+            .auto_switcher_target_scene_id
+            .as_deref()
+            .and_then(|id| scenes.iter().find(|s| s.id == id))
+            .or_else(|| scenes.first())
             .map(|s| s.id.clone())
             .unwrap_or_else(|| app.controller.active_scene_id());
+        let target_name = scenes
+            .iter()
+            .find(|s| s.id == target_scene)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| "Adegan Utama".to_string());
+        let scene_ids_names: Vec<(String, String)> =
+            scenes.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
+        let rules_for_add = rules.clone();
+        let cur_target_for_pick = target_scene.clone();
+        let ids_for_pick = scene_ids_names.clone();
 
         card = card
             .child(
@@ -1284,22 +1445,133 @@ fn render_auto_switcher(
                 cx,
             ))
             .child(
+                pill_button(
+                    "asw-pick-scene",
+                    t,
+                    format!("Target Adegan: {target_name}"),
+                    true,
+                    t.accent2,
+                )
+                .w_full()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !ids_for_pick.is_empty() {
+                        let next_i = ids_for_pick
+                            .iter()
+                            .position(|(id, _)| *id == cur_target_for_pick)
+                            .map(|i| (i + 1) % ids_for_pick.len())
+                            .unwrap_or(0);
+                        this.auto_switcher_target_scene_id = Some(ids_for_pick[next_i].0.clone());
+                    }
+                    cx.notify();
+                })),
+            )
+            .child(
                 pill_button("asw-add-rule", t, "+ Tambah Aturan Jendela", false, t.accent)
                     .w_full()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let pat = this.inputs.value("asw.pattern", "game");
-                        let mut next = rules.clone();
+                        let pat = this.inputs.value("asw.pattern", "valorant");
+                        if pat.trim().is_empty() {
+                            this.status_toast = Some((
+                                false,
+                                "Kata kunci aturan jendela tidak boleh kosong".to_string(),
+                            ));
+                            cx.notify();
+                            return;
+                        }
+                        let mut next = rules_for_add.clone();
                         next.push(SceneSwitchRule {
                             id: KansoCastApp::unique_layer_id("rule"),
-                            pattern: pat,
+                            pattern: pat.trim().to_string(),
                             match_process: false,
                             target_scene_id: target_scene.clone(),
                             enabled: true,
                         });
                         this.controller.auto_switcher_set_rules(next);
+                        this.status_toast = Some((true, "Aturan Auto Switcher ditambahkan".into()));
                         cx.notify();
                     })),
             );
+
+        if !rules.is_empty() {
+            card = card.child(div().h(px(1.0)).w_full().bg(t.border)).child(
+                div()
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.text)
+                    .child(format!("Aturan Aktif ({}):", rules.len())),
+            );
+            for (ri, rule) in rules.iter().enumerate() {
+                let sname = scene_ids_names
+                    .iter()
+                    .find(|(id, _)| *id == rule.target_scene_id)
+                    .map(|(_, n)| n.as_str())
+                    .unwrap_or(&rule.target_scene_id);
+                let rules_tog = rules.clone();
+                let rules_del = rules.clone();
+                let r_id = rule.id.clone();
+                let r_id_del = rule.id.clone();
+                card = card.child(
+                    div()
+                        .w_full()
+                        .p_1p5()
+                        .bg(t.recessed_bg)
+                        .border(px(1.0))
+                        .border_color(t.card_border)
+                        .rounded(px(t.radius_btn))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(10.0))
+                                .text_color(if rule.enabled { t.text } else { t.muted })
+                                .child(format!("'{}' -> {}", rule.pattern, sname)),
+                        )
+                        .child(
+                            pill_button(
+                                SharedString::from(format!("asw-tog-{ri}")),
+                                t,
+                                if rule.enabled { "Aktif" } else { "Mati" },
+                                rule.enabled,
+                                t.ok,
+                            )
+                            .px_1p5()
+                            .py_0p5()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let mut next = rules_tog.clone();
+                                if let Some(item) = next.iter_mut().find(|x| x.id == r_id) {
+                                    item.enabled = !item.enabled;
+                                }
+                                this.controller.auto_switcher_set_rules(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_icon_button(
+                                SharedString::from(format!("asw-del-{ri}")),
+                                t,
+                                icons::TRASH,
+                                "",
+                                false,
+                                t.danger,
+                            )
+                            .px_1p5()
+                            .py_0p5()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let mut next = rules_del.clone();
+                                next.retain(|x| x.id != r_id_del);
+                                this.controller.auto_switcher_set_rules(next);
+                                cx.notify();
+                            })),
+                        ),
+                );
+            }
+        }
     }
     card
 }

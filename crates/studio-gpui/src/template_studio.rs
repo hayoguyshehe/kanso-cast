@@ -2981,21 +2981,44 @@ fn render_dock_tab_kelola_ai(
                     "ovl-gen-ai",
                     t,
                     icons::MAGIC_WAND,
-                    "Buat & Pasang Overlay",
+                    if app.ai_overlay_busy {
+                        "Membuat Overlay..."
+                    } else {
+                        "Buat & Pasang Overlay"
+                    },
                     t.ok,
                 )
                 .w_full()
                 .on_click(cx.listener(|this, _, _, cx| {
-                    let prompt = this.inputs.value("ovl.prompt", "Cyber Neon Pack");
-                    match this.controller.generate_overlay_with_ai(&prompt) {
-                        Ok(p) => {
-                            sync_widget_inputs_from_pack(this, &p.id, 0);
-                            this.overlay_panel_tab = 1;
-                            this.status_toast =
-                                Some((true, format!("Overlay '{}' dibuat & dipasang", p.name)));
-                        }
-                        Err(err) => this.status_toast = Some((false, err.to_string())),
+                    if this.ai_overlay_busy {
+                        return;
                     }
+                    let prompt = this.inputs.value("ovl.prompt", "Cyber Neon Pack");
+                    this.ai_overlay_busy = true;
+                    this.status_toast = Some((true, "Membuat overlay di latar belakang...".into()));
+                    let ctrl = this.controller.clone();
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { ctrl.generate_overlay_with_ai(&prompt) })
+                            .await;
+                        let _ = this.update(cx, |app, cx| {
+                            app.ai_overlay_busy = false;
+                            match res {
+                                Ok(p) => {
+                                    sync_widget_inputs_from_pack(app, &p.id, 0);
+                                    app.overlay_panel_tab = 1;
+                                    app.status_toast = Some((
+                                        true,
+                                        format!("Overlay '{}' dibuat & dipasang", p.name),
+                                    ));
+                                }
+                                Err(err) => app.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
                     cx.notify();
                 })),
             ),

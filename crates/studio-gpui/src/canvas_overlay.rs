@@ -241,6 +241,7 @@ pub fn render_canvas_manipulation_overlay(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                 if !tr_move.locked {
+                    this.controller.begin_layer_transform_edit();
                     this.active_drag = Some(ActiveDrag::CanvasLayerMove {
                         scene_id: sid_move.clone(),
                         layer_id: lid_move.clone(),
@@ -315,6 +316,7 @@ pub fn render_canvas_manipulation_overlay(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        this.controller.begin_layer_transform_edit();
                         this.active_drag = Some(ActiveDrag::CanvasLayerResize {
                             scene_id: sid_r.clone(),
                             layer_id: lid_r.clone(),

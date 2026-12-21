@@ -4,7 +4,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use core_types::{
     builtin_themes, AudioSourceKind, CanvasPreset, CaptureTargetKind, LayerTransform,
     LayerVisibility, ModuleCategory, ModuleInstallState, OutputContainer, PluginStatus,
-    PluginUiItem, RateControlMode, SourceKind, StreamCanvasTarget, StreamProtocol, TransitionKind,
+    PluginUiItem, RateControlMode, RecordingConfig, SourceKind, StreamCanvasTarget, StreamConfig,
+    StreamProtocol, TransitionKind,
 };
 use gpui::{
     BoxShadow, Context, CursorStyle, Div, FocusHandle, FontWeight, Hsla, ImageSource,
@@ -100,6 +101,12 @@ pub struct KansoCastApp {
     pub selected_overlay_template_id: Option<String>,
     pub overlay_add_widget_open: bool,
     pub overlay_dup_prompt_open: bool,
+    pub ai_seo_busy: bool,
+    pub ai_overlay_busy: bool,
+    pub live2d_sync_busy: bool,
+    pub remux_busy: bool,
+    pub optimizer_busy: bool,
+    pub auto_switcher_target_scene_id: Option<String>,
 }
 
 impl KansoCastApp {
@@ -215,6 +222,12 @@ impl KansoCastApp {
             selected_overlay_template_id: None,
             overlay_add_widget_open: false,
             overlay_dup_prompt_open: false,
+            ai_seo_busy: false,
+            ai_overlay_busy: false,
+            live2d_sync_busy: false,
+            remux_busy: false,
+            optimizer_busy: false,
+            auto_switcher_target_scene_id: None,
         };
         app.refresh_preview_if_needed();
         app
@@ -352,6 +365,57 @@ impl KansoCastApp {
     pub fn set_undoable_toast(&mut self, msg: String) {
         self.toast_can_undo = true;
         self.status_toast = Some((true, msg));
+    }
+
+    pub fn apply_recording_config(&mut self, next: RecordingConfig) {
+        if let Err(err) = self.controller.update_recording_config(next) {
+            self.status_toast = Some((false, err.to_string()));
+        }
+    }
+
+    pub fn apply_stream_config(&mut self, next: StreamConfig) {
+        if let Err(err) = self.controller.update_stream_config(next) {
+            self.status_toast = Some((false, err.to_string()));
+        }
+    }
+
+    pub fn edit_layer_transform(
+        &mut self,
+        scene_id: &str,
+        layer_id: &str,
+        is_portrait: bool,
+        next: LayerTransform,
+    ) {
+        self.controller.begin_layer_transform_edit();
+        self.controller
+            .update_layer_transform(scene_id, layer_id, is_portrait, next);
+        self.controller.commit_layer_transform_edit();
+    }
+
+    pub fn trigger_remux_async(&mut self, cx: &mut Context<Self>) {
+        if self.remux_busy {
+            return;
+        }
+        self.remux_busy = true;
+        self.status_toast = Some((true, "Sedang remux MKV -> MP4 di latar belakang...".into()));
+        let ctrl = self.controller.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { ctrl.remux_recording_to_mp4(None) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.remux_busy = false;
+                match res {
+                    Ok(p) => {
+                        app.status_toast = Some((true, format!("Remux selesai: {}", p.display())))
+                    }
+                    Err(err) => app.status_toast = Some((false, err.to_string())),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn open_template_studio(&mut self, open_modal: bool, dock_tab: u8) {
@@ -3023,20 +3087,14 @@ impl KansoCastApp {
                                 "btn-quick-remux",
                                 t,
                                 icons::VIDEO,
-                                "MP4",
-                                false,
+                                if self.remux_busy { "..." } else { "MP4" },
+                                self.remux_busy,
                                 t.ok,
                             )
                             .px_1p5()
                             .py_0p5()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                match this.controller.remux_recording_to_mp4(None) {
-                                    Ok(p) => {
-                                        this.status_toast =
-                                            Some((true, format!("MP4: {}", p.display())));
-                                    }
-                                    Err(err) => this.status_toast = Some((false, err.to_string())),
-                                }
+                                this.trigger_remux_async(cx);
                                 cx.notify();
                             })),
                         )
@@ -3490,8 +3548,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut nxt = tr_a.clone();
                                 on_dn(&mut nxt);
-                                this.controller
-                                    .update_layer_transform(&sid_a, &lid_a, is_port, nxt);
+                                this.edit_layer_transform(&sid_a, &lid_a, is_port, nxt);
                                 cx.notify();
                             })),
                         )
@@ -3508,8 +3565,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut nxt = tr_b.clone();
                                 on_up(&mut nxt);
-                                this.controller
-                                    .update_layer_transform(&sid_b, &lid_b, is_port, nxt);
+                                this.edit_layer_transform(&sid_b, &lid_b, is_port, nxt);
                                 cx.notify();
                             })),
                         ),
@@ -3596,8 +3652,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut nxt = tr_fh.clone();
                                 nxt.flip_h = !nxt.flip_h;
-                                this.controller
-                                    .update_layer_transform(&sid_fh, &lid_fh, is_port, nxt);
+                                this.edit_layer_transform(&sid_fh, &lid_fh, is_port, nxt);
                                 cx.notify();
                             })),
                         )
@@ -3614,8 +3669,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut nxt = tr_fv.clone();
                                 nxt.flip_v = !nxt.flip_v;
-                                this.controller
-                                    .update_layer_transform(&sid_fv, &lid_fv, is_port, nxt);
+                                this.edit_layer_transform(&sid_fv, &lid_fv, is_port, nxt);
                                 cx.notify();
                             })),
                         )
@@ -3632,8 +3686,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut nxt = tr_rot.clone();
                                 nxt.rotation_deg = (nxt.rotation_deg + 90.0) % 360.0;
-                                this.controller
-                                    .update_layer_transform(&sid_rot, &lid_rot, is_port, nxt);
+                                this.edit_layer_transform(&sid_rot, &lid_rot, is_port, nxt);
                                 cx.notify();
                             })),
                         ),
@@ -3647,7 +3700,7 @@ impl KansoCastApp {
                             pill_button("edit-preset-full", t, "Full Layar", false, t.accent2)
                                 .flex_1()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.controller.update_layer_transform(
+                                    this.edit_layer_transform(
                                         &sid_full,
                                         &lid_full,
                                         is_port,
@@ -3660,7 +3713,7 @@ impl KansoCastApp {
                             pill_button("edit-preset-pip", t, "Sudut PiP", false, t.accent2)
                                 .flex_1()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.controller.update_layer_transform(
+                                    this.edit_layer_transform(
                                         &sid_pip,
                                         &lid_pip,
                                         is_port,
@@ -3688,8 +3741,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut next = tr_lock.clone();
                                 next.locked = !next.locked;
-                                this.controller
-                                    .update_layer_transform(&sid_lock, &lid_lock, is_port, next);
+                                this.edit_layer_transform(&sid_lock, &lid_lock, is_port, next);
                                 cx.notify();
                             })),
                         )
@@ -4006,7 +4058,7 @@ impl KansoCastApp {
                                         .map(|i| (i + 1) % encoders.len())
                                         .unwrap_or(0);
                                     next_cfg.encoder = encoders[idx];
-                                    let _ = this.controller.update_recording_config(next_cfg);
+                                    this.apply_recording_config(next_cfg);
                                 }
                                 cx.notify();
                             })),
@@ -4020,7 +4072,7 @@ impl KansoCastApp {
                                     RateControlMode::Cbr => RateControlMode::Cqp,
                                     RateControlMode::Cqp => RateControlMode::Vbr,
                                 };
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                     ),
@@ -4037,7 +4089,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.config();
                                 next.fps = 30;
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                     )
@@ -4047,7 +4099,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.config();
                                 next.fps = 60;
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                     )
@@ -4065,7 +4117,7 @@ impl KansoCastApp {
                                 OutputContainer::Mkv => OutputContainer::Mp4,
                                 OutputContainer::Mp4 => OutputContainer::Mkv,
                             };
-                            let _ = this.controller.update_recording_config(next);
+                            this.apply_recording_config(next);
                             cx.notify();
                         })),
                     )
@@ -4074,7 +4126,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.config();
                                 next.auto_remux_mkv = !next.auto_remux_mkv;
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                     ),
@@ -4158,19 +4210,35 @@ impl KansoCastApp {
                                     .child(tgt.name.clone()),
                             )
                             .when(can_rm, |el| {
+                                let rm_armed = self
+                                    .is_armed(&ArmedAction::DeleteStreamTarget(tgt.id.clone()));
                                 el.child(
                                     pill_icon_button(
                                         SharedString::from(format!("stream-rm-{idx}")),
                                         t,
                                         icons::TRASH,
-                                        "",
-                                        false,
+                                        if rm_armed { "Yakin?" } else { "" },
+                                        rm_armed,
                                         t.danger,
                                     )
                                     .px_1()
                                     .py_0p5()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let _ = this.controller.remove_stream_target(&tid_del);
+                                        if this.arm_or_confirm(
+                                            ArmedAction::DeleteStreamTarget(tid_del.clone()),
+                                            "Klik hapus sekali lagi dalam 3.5d untuk menghapus target stream ini",
+                                        ) {
+                                            match this.controller.remove_stream_target(&tid_del) {
+                                                Ok(()) => {
+                                                    this.status_toast =
+                                                        Some((true, "Target stream dihapus".into()));
+                                                }
+                                                Err(err) => {
+                                                    this.status_toast =
+                                                        Some((false, err.to_string()));
+                                                }
+                                            }
+                                        }
                                         cx.notify();
                                     })),
                                 )
@@ -4192,7 +4260,7 @@ impl KansoCastApp {
                                     {
                                         item.enabled = !item.enabled;
                                     }
-                                    let _ = this.controller.update_stream_config(next);
+                                    this.apply_stream_config(next);
                                     cx.notify();
                                 })),
                             ),
@@ -4242,8 +4310,12 @@ impl KansoCastApp {
                                         item.ingest_url = u;
                                         item.stream_key = k;
                                     }
-                                    let _ = this.controller.update_stream_config(next);
-                                    this.status_toast = Some((true, "Target stream disimpan".to_string()));
+                                    if let Err(err) = this.controller.update_stream_config(next) {
+                                        this.status_toast = Some((false, err.to_string()));
+                                    } else {
+                                        this.status_toast =
+                                            Some((true, "Target stream disimpan".to_string()));
+                                    }
                                     cx.notify();
                                 })),
                             ),
@@ -4274,7 +4346,7 @@ impl KansoCastApp {
                                             StreamProtocol::Whip => StreamProtocol::Rtmp,
                                         };
                                     }
-                                    let _ = this.controller.update_stream_config(next);
+                                    this.apply_stream_config(next);
                                     cx.notify();
                                 })),
                             )
@@ -4303,7 +4375,7 @@ impl KansoCastApp {
                                             }
                                         };
                                     }
-                                    let _ = this.controller.update_stream_config(next);
+                                    this.apply_stream_config(next);
                                     cx.notify();
                                 })),
                             ),
@@ -4330,7 +4402,7 @@ impl KansoCastApp {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let mut next = this.controller.stream_config();
                     next.stream_delay_secs = d;
-                    let _ = this.controller.update_stream_config(next);
+                    this.apply_stream_config(next);
                     cx.notify();
                 })),
             );
@@ -4348,7 +4420,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
                                 next.auto_reconnect = !next.auto_reconnect;
-                                let _ = this.controller.update_stream_config(next);
+                                this.apply_stream_config(next);
                                 cx.notify();
                             })),
                     )
@@ -4358,7 +4430,7 @@ impl KansoCastApp {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
                                 next.dynamic_bitrate = !next.dynamic_bitrate;
-                                let _ = this.controller.update_stream_config(next);
+                                this.apply_stream_config(next);
                                 cx.notify();
                             })),
                     ),
@@ -4505,7 +4577,7 @@ impl KansoCastApp {
                             next.audio_tracks.push(ti);
                             next.audio_tracks.sort_unstable();
                         }
-                        let _ = this.controller.update_recording_config(next);
+                        this.apply_recording_config(next);
                         cx.notify();
                     })),
                 );
@@ -5737,6 +5809,7 @@ impl KansoCastApp {
             .items_center()
             .justify_center()
             .on_click(cx.listener(|this, _, _, cx| {
+                this.controller.dismiss_onboarding();
                 this.onboarding_open = false;
                 cx.notify();
             }))
@@ -5775,6 +5848,7 @@ impl KansoCastApp {
                                     .p_1()
                                     .child(ph_icon(icons::X, 15.0, t.text))
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        this.controller.dismiss_onboarding();
                                         this.onboarding_open = false;
                                         cx.notify();
                                     })),
@@ -5838,7 +5912,7 @@ impl KansoCastApp {
                                     .child(
                                         pill_button("onb-skip", t, "Lewati", false, t.muted)
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.controller.complete_onboarding(0, false);
+                                                this.controller.dismiss_onboarding();
                                                 this.onboarding_open = false;
                                                 cx.notify();
                                             })),
@@ -5869,6 +5943,7 @@ impl KansoCastApp {
                                                 this.onboarding_goal,
                                                 this.onboarding_rnnoise,
                                             );
+                                            this.save_layout_if_enabled();
                                             this.onboarding_open = false;
                                             cx.notify();
                                         }))
@@ -5895,7 +5970,7 @@ impl gpui::Render for KansoCastApp {
             banner_h += 34.0;
         }
         if !alerts.is_empty() {
-            banner_h += 34.0;
+            banner_h += (alerts.len().min(3) as f32) * 34.0;
         }
         if self.status_toast.is_some() {
             banner_h += 32.0;
@@ -6037,14 +6112,18 @@ impl gpui::Render for KansoCastApp {
                 cx.listener(|this, _, _, cx| {
                     this.active_snap_guides = (None, None);
                     if let Some(drag) = this.active_drag.take() {
-                        if matches!(
-                            drag,
+                        match drag {
                             ActiveDrag::RightDock { .. }
-                                | ActiveDrag::LeftSidebar { .. }
-                                | ActiveDrag::BottomDeck { .. }
-                                | ActiveDrag::PortraitChat { .. }
-                        ) {
-                            this.save_layout_if_enabled();
+                            | ActiveDrag::LeftSidebar { .. }
+                            | ActiveDrag::BottomDeck { .. }
+                            | ActiveDrag::PortraitChat { .. } => {
+                                this.save_layout_if_enabled();
+                            }
+                            ActiveDrag::CanvasLayerMove { .. }
+                            | ActiveDrag::CanvasLayerResize { .. } => {
+                                this.controller.commit_layer_transform_edit();
+                            }
+                            ActiveDrag::AudioFader { .. } => {}
                         }
                         cx.notify();
                     }
@@ -6124,6 +6203,21 @@ impl gpui::Render for KansoCastApp {
                 }
 
                 if key_low == "escape" {
+                    let had_overlay = this.output_popover_open
+                        || this.scene_rename_open
+                        || this.menu_open
+                        || this.theme_menu_open
+                        || this.source_menu_open
+                        || this.app_audio_menu_open
+                        || this.shortcuts_open
+                        || this.template_gallery_open
+                        || this.overlay_dup_prompt_open
+                        || this.optimizer_open
+                        || this.onboarding_open
+                        || this.armed_action.is_some();
+                    if this.onboarding_open {
+                        this.controller.dismiss_onboarding();
+                    }
                     this.output_popover_open = false;
                     this.scene_rename_open = false;
                     this.menu_open = false;
@@ -6133,7 +6227,12 @@ impl gpui::Render for KansoCastApp {
                     this.shortcuts_open = false;
                     this.template_gallery_open = false;
                     this.overlay_dup_prompt_open = false;
+                    this.optimizer_open = false;
+                    this.onboarding_open = false;
                     this.armed_action = None;
+                    if !had_overlay && this.inputs.focused_key.is_none() && this.focus_mode {
+                        this.focus_mode = false;
+                    }
                     this.inputs.blur();
                     cx.notify();
                     return;
@@ -6239,36 +6338,59 @@ impl gpui::Render for KansoCastApp {
                 )
             })
             .when(!alerts.is_empty(), |el| {
-                let alert_kind = alerts[0].kind;
-                el.child(
-                    div()
-                        .w_full()
-                        .px_3()
-                        .py_1()
-                        .bg(ThemeTokens::tint(t.danger, 0.18))
-                        .border_b(t.border_w)
-                        .border_color(t.danger)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .child(ph_icon(icons::SHIELD_WARNING, 13.0, t.danger))
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(t.danger)
-                                        .child(alerts[0].message.clone()),
-                                ),
-                        )
-                        .child(
-                            pill_button("alert-quick-fix", &t, "Perbaiki", true, t.danger)
+                let total_alerts = alerts.len();
+                let mut stack = div().w_full().flex().flex_col();
+                for (ai, alert) in alerts.into_iter().take(3).enumerate() {
+                    let alert_kind = alert.kind;
+                    stack = stack.child(
+                        div()
+                            .w_full()
+                            .px_3()
+                            .py_1()
+                            .bg(ThemeTokens::tint(t.danger, 0.18))
+                            .border_b(t.border_w)
+                            .border_color(t.danger)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(ph_icon(icons::SHIELD_WARNING, 13.0, t.danger))
+                                    .when(ai == 0 && total_alerts > 1, |row| {
+                                        row.child(badge_chip(
+                                            &t,
+                                            format!("{total_alerts} Peringatan"),
+                                            t.danger,
+                                            true,
+                                        ))
+                                    })
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(t.danger)
+                                            .child(alert.message),
+                                    ),
+                            )
+                            .child(
+                                pill_button(
+                                    SharedString::from(format!("alert-quick-fix-{ai}")),
+                                    &t,
+                                    "Perbaiki",
+                                    true,
+                                    t.danger,
+                                )
                                 .px_2()
                                 .py_0p5()
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -6278,8 +6400,10 @@ impl gpui::Render for KansoCastApp {
                                     }
                                     cx.notify();
                                 })),
-                        ),
-                )
+                            ),
+                    );
+                }
+                el.child(stack)
             })
             .when_some(self.status_toast.clone(), |el, (ok, msg)| {
                 let col = if ok { t.ok } else { t.danger };
@@ -6635,13 +6759,13 @@ impl gpui::Render for KansoCastApp {
             })
             .child(self.render_status_bar(&t, vp_w, geom.tier, cx))
             .when(self.source_menu_open, |el| {
-                el.child(render_source_add_popover(self, &t, cx))
+                el.child(render_source_add_popover(self, &t, &geom, vp_w, cx))
             })
             .when(self.app_audio_menu_open, |el| {
-                el.child(render_app_audio_popover(self, &t, cx))
+                el.child(render_app_audio_popover(self, &t, &geom, vp_w, cx))
             })
             .when(self.output_popover_open, |el| {
-                el.child(render_output_popover(self, &t, cx))
+                el.child(render_output_popover(self, &t, &geom, vp_w, cx))
             })
             .when(self.theme_menu_open, |el| el.child(self.render_theme_popover(&t, cx)))
             .when(self.menu_open, |el| el.child(render_menu_popover(self, &t, cx)))

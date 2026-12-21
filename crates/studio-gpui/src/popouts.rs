@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use core_types::ChatPlatform;
 use gpui::{
-    App, AppContext, Bounds, Context, FontWeight, ImageSource, KeyDownEvent, ObjectFit,
-    RenderImage, SharedString, TaskExt, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    div, img, prelude::*, px, size,
+    App, AppContext, Bounds, Context, FocusHandle, FontWeight, ImageSource, KeyDownEvent,
+    ObjectFit, RenderImage, SharedString, TaskExt, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, div, img, prelude::*, px, size,
 };
 use studio_core::controller::StudioController;
 
@@ -17,6 +17,7 @@ use crate::theme::{ThemeTokens, hsla_rgb};
 
 pub struct LiveFeedPopoutView {
     pub controller: Arc<StudioController>,
+    pub focus_handle: FocusHandle,
     pub inputs: InputStore,
     pub tab: LiveFeedTab,
     pub chat_filter: ChatPlatformFilter,
@@ -44,10 +45,29 @@ impl LiveFeedPopoutView {
         }
         Self {
             controller,
+            focus_handle: cx.focus_handle(),
             inputs: InputStore::default(),
             tab: LiveFeedTab::Chat,
             chat_filter: ChatPlatformFilter::All,
         }
+    }
+
+    pub fn submit_popout_chat(&mut self, allow_fallback: bool) {
+        let txt = self.inputs.value("pop.chat", "");
+        let trimmed = txt.trim();
+        let msg = if !trimmed.is_empty() {
+            trimmed.to_string()
+        } else if allow_fallback {
+            "Pesan uji dari jendela popout Monitor ke-2!".to_string()
+        } else {
+            return;
+        };
+        if !self.controller.is_module_installed("mod.live-chat-pro") {
+            let _ = self.controller.install_module("mod.live-chat-pro");
+        }
+        self.controller
+            .chat_pro_push_test(ChatPlatform::YouTube, "Host", &msg);
+        self.inputs.set("pop.chat", "");
     }
 }
 
@@ -239,6 +259,14 @@ impl gpui::Render for LiveFeedPopoutView {
                 }
 
                 let q = self.inputs.value("pop.chat", "");
+                let chat_focused = self.inputs.is_focused("pop.chat");
+                let chat_display = if q.is_empty() && !chat_focused {
+                    "Ketik catatan host atau uji chat...".to_string()
+                } else if chat_focused {
+                    format!("{q}|")
+                } else {
+                    q.clone()
+                };
                 div()
                     .flex_1()
                     .min_h_0()
@@ -289,42 +317,42 @@ impl gpui::Render for LiveFeedPopoutView {
                             .gap_1()
                             .child(
                                 div()
+                                    .id("pop-chat-inp")
                                     .flex_1()
                                     .min_w_0()
                                     .px_2()
                                     .py_1()
+                                    .cursor_text()
                                     .bg(t.recessed_bg)
-                                    .border(t.border_w)
-                                    .border_color(t.card_border)
+                                    .border(if chat_focused { px(2.0) } else { t.border_w })
+                                    .border_color(if chat_focused {
+                                        t.accent
+                                    } else {
+                                        t.card_border
+                                    })
                                     .rounded(px(t.radius_btn))
                                     .text_size(px(11.0))
-                                    .text_color(if q.is_empty() { t.muted } else { t.text })
-                                    .child(if q.is_empty() {
-                                        "Ketik catatan host atau uji chat...".to_string()
+                                    .text_color(if q.is_empty() && !chat_focused {
+                                        t.muted
                                     } else {
-                                        q
-                                    }),
+                                        t.text
+                                    })
+                                    .truncate()
+                                    .child(chat_display)
+                                    .on_click(cx.listener(|this, _, window: &mut Window, cx| {
+                                        let seed = this.inputs.value("pop.chat", "");
+                                        this.inputs.focus("pop.chat", &seed);
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    })),
                             )
                             .child(
                                 cta_button("pop-chat-send", &t, icons::CHAT, "+ Uji", t.ok)
                                     .px_2p5()
                                     .py_1()
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.controller.is_module_installed("mod.live-chat-pro") {
-                                            let _ = this.controller.install_module("mod.live-chat-pro");
-                                        }
-                                        let txt = this.inputs.value("pop.chat", "");
-                                        let msg = if txt.trim().is_empty() {
-                                            "Pesan uji dari jendela popout Monitor ke-2!"
-                                        } else {
-                                            txt.trim()
-                                        };
-                                        this.controller.chat_pro_push_test(
-                                            ChatPlatform::YouTube,
-                                            "Host",
-                                            msg,
-                                        );
-                                        this.inputs.set("pop.chat", "");
+                                        this.submit_popout_chat(true);
                                         cx.notify();
                                     })),
                             ),
@@ -417,6 +445,7 @@ impl gpui::Render for LiveFeedPopoutView {
 
         div()
             .id("popout-live-root")
+            .track_focus(&self.focus_handle)
             .size_full()
             .p_2p5()
             .bg(t.bg_root)
@@ -425,7 +454,21 @@ impl gpui::Render for LiveFeedPopoutView {
             .flex()
             .flex_col()
             .gap_2()
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.inputs.focused_key.is_some() {
+                    this.inputs.blur();
+                    cx.notify();
+                }
+            }))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                if ev.keystroke.key.eq_ignore_ascii_case("enter")
+                    && this.inputs.is_focused("pop.chat")
+                {
+                    this.submit_popout_chat(false);
+                    this.inputs.blur();
+                    cx.notify();
+                    return;
+                }
                 if this.inputs.handle_key_down(ev, cx) {
                     cx.notify();
                 }

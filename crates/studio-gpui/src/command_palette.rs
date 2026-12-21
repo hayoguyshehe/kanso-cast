@@ -547,10 +547,7 @@ pub fn execute_action(
             let m = app.controller.drop_highlight_marker("Highlight");
             app.status_toast = Some((true, format!("Marker ditandai @ {}s", m.timestamp_secs)));
         }
-        PaletteAction::RemuxMkv => match app.controller.remux_recording_to_mp4(None) {
-            Ok(p) => app.status_toast = Some((true, format!("Remux selesai: {}", p.display()))),
-            Err(err) => app.status_toast = Some((false, err.to_string())),
-        },
+        PaletteAction::RemuxMkv => app.trigger_remux_async(cx),
         PaletteAction::TakeSnapshot => match app.controller.take_program_snapshot() {
             Ok(p) => app.status_toast = Some((true, format!("Snapshot: {}", p.display()))),
             Err(err) => app.status_toast = Some((false, err.to_string())),
@@ -589,6 +586,7 @@ pub fn execute_action(
         }
         PaletteAction::ToggleSimpleMode => {
             app.simple_mode = !app.simple_mode;
+            app.save_layout_if_enabled();
         }
         PaletteAction::ToggleDock => {
             app.hub_open = !app.hub_open;
@@ -651,6 +649,9 @@ pub fn execute_action(
             }
         }
         PaletteAction::OpenDockTab(tab) => {
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.active_module_tab = None;
+            app.active_plugin_tab = None;
             app.active_dock_tab = SharedString::from(tab);
             app.hub_open = true;
             app.focus_mode = false;

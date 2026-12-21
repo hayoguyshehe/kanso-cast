@@ -171,6 +171,28 @@ impl ModuleManager {
         )
     }
 
+    pub fn is_allowed_asset_url(url: &str) -> bool {
+        let low = url.trim().to_ascii_lowercase();
+        low.starts_with("https://")
+            || low.starts_with("http://127.0.0.1:")
+            || low.starts_with("http://127.0.0.1/")
+            || low.starts_with("http://localhost:")
+            || low.starts_with("http://localhost/")
+    }
+
+    fn verify_sha256_constant_time(expected: &str, actual: &str) -> bool {
+        let e = expected.trim().to_ascii_lowercase();
+        let a = actual.trim().to_ascii_lowercase();
+        if e.len() != 64 || a.len() != 64 {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (&eb, &ab) in e.as_bytes().iter().zip(a.as_bytes().iter()) {
+            diff |= eb ^ ab;
+        }
+        diff == 0
+    }
+
     pub fn download_url_to_asset<F>(
         &self,
         module_id: &str,
@@ -182,6 +204,12 @@ impl ModuleManager {
     where
         F: FnMut(u64, Option<u64>),
     {
+        if !Self::is_allowed_asset_url(url) {
+            return Err(anyhow!(
+                "Blocked insecure asset URL '{url}' (HTTPS required)"
+            ));
+        }
+
         let dest = self.runtime_asset_path(module_id, filename);
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
@@ -217,7 +245,7 @@ impl ModuleManager {
 
         if let Some(expected) = expected_sha256 {
             let actual = format!("{:x}", hasher.finalize());
-            if !actual.eq_ignore_ascii_case(expected.trim()) {
+            if !Self::verify_sha256_constant_time(expected, &actual) {
                 let _ = fs::remove_file(&part_path);
                 return Err(anyhow!(
                     "SHA-256 mismatch for '{}': expected {}, got {}",
@@ -390,7 +418,7 @@ pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
                     download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin".to_string(),
                     filename: "ggml-tiny.bin".to_string(),
                     approx_size: "~75 MB".to_string(),
-                    sha256: None,
+                    sha256: Some("be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21".to_string()),
                     required: false,
                     installed: false,
                 },
@@ -401,7 +429,7 @@ pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
                     download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin".to_string(),
                     filename: "ggml-base.bin".to_string(),
                     approx_size: "~142 MB".to_string(),
-                    sha256: None,
+                    sha256: Some("60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe".to_string()),
                     required: false,
                     installed: false,
                 },
@@ -597,6 +625,49 @@ mod tests {
             .exists());
 
         let _ = handle.join();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn catalog_downloadable_assets_have_https_and_sha256() {
+        for m in builtin_module_catalog() {
+            for asset in m.runtime_assets {
+                if !asset.download_url.trim().is_empty() {
+                    assert!(
+                        asset.download_url.starts_with("https://"),
+                        "Asset {} in {} must use https://",
+                        asset.id,
+                        m.id
+                    );
+                    let sha = asset
+                        .sha256
+                        .as_deref()
+                        .unwrap_or_else(|| panic!("Asset {} missing SHA-256", asset.id));
+                    assert_eq!(sha.len(), 64, "Asset {} SHA-256 length invalid", asset.id);
+                    assert!(
+                        sha.chars().all(|c| c.is_ascii_hexdigit()),
+                        "Asset {} SHA-256 must be hex",
+                        asset.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn download_rejects_insecure_remote_http() {
+        let root = std::env::temp_dir().join(format!("kanso_http_blk_{}", uuid::Uuid::new_v4()));
+        let mgr = ModuleManager::open_at(root.clone());
+        let err = mgr
+            .download_url_to_asset(
+                "mod.auto-subtitle",
+                "ggml-tiny.bin",
+                "http://example.com/model.bin",
+                None,
+                &mut |_, _| {},
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("HTTPS required"));
         let _ = fs::remove_dir_all(root);
     }
 }

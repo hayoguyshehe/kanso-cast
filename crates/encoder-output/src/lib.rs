@@ -334,10 +334,10 @@ pub fn auto_optimize(
     .find(|cand| encoders.contains(cand))
     .unwrap_or(VideoEncoderKind::X264);
 
-    let (width, height, fps, video_bitrate_kbps) = if preferred.is_hardware() {
-        (1920, 1080, 60, 8000)
+    let (width, height, fps, video_bitrate_kbps, canvas_mode) = if preferred.is_hardware() {
+        (1920, 1080, 60, 8000, core_types::CanvasPreset::Landscape1080p)
     } else {
-        (1280, 720, 30, 4500)
+        (1280, 720, 30, 4500, core_types::CanvasPreset::Landscape720p)
     };
 
     RecordingConfig {
@@ -353,7 +353,7 @@ pub fn auto_optimize(
         draw_border: false,
         include_desktop_audio: true,
         include_mic_audio: true,
-        canvas_mode: core_types::CanvasPreset::Landscape1080p,
+        canvas_mode,
         audio_tracks: vec![0],
         rate_control: RateControlMode::Vbr,
         keyframe_interval_secs: 2,
@@ -1266,5 +1266,22 @@ mod tests {
         assert_eq!(resolved_probe, expected_ffprobe);
 
         let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn auto_optimize_matches_canvas_preset_for_cpu_and_hw() {
+        let cpu_cfg = super::auto_optimize(None, &[VideoEncoderKind::X264], "out".into());
+        assert_eq!(cpu_cfg.encoder, VideoEncoderKind::X264);
+        assert_eq!((cpu_cfg.width, cpu_cfg.height, cpu_cfg.fps), (1280, 720, 30));
+        assert_eq!(cpu_cfg.canvas_mode, core_types::CanvasPreset::Landscape720p);
+
+        let nv_cfg = super::auto_optimize(
+            None,
+            &[VideoEncoderKind::NvencH264, VideoEncoderKind::X264],
+            "out".into(),
+        );
+        assert_eq!(nv_cfg.encoder, VideoEncoderKind::NvencH264);
+        assert_eq!((nv_cfg.width, nv_cfg.height, nv_cfg.fps), (1920, 1080, 60));
+        assert_eq!(nv_cfg.canvas_mode, core_types::CanvasPreset::Landscape1080p);
     }
 }

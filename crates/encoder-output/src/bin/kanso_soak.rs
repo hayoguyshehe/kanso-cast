@@ -14,10 +14,11 @@ use compositor_gpu::{GpuCompositor, GpuLayerInput};
 use core_types::{
     hide_console_window, CanvasPreset, InputPixelFormat, LayerFilter, LayerTransform,
     OutputContainer, RecordingConfig, StreamCanvasTarget, StreamConfig, StreamProtocol,
-    StreamTarget, VideoEncoderKind,
+    StreamTarget,
 };
 use encoder_output::{
-    find_ffmpeg, find_ffprobe, FfmpegRecorder, ReplayBufferSession, StreamSupervisor,
+    auto_optimize, find_ffmpeg, find_ffprobe, probe_encoders, FfmpegRecorder, ReplayBufferSession,
+    StreamSupervisor,
 };
 use serde::Serialize;
 
@@ -51,6 +52,7 @@ struct SoakReport {
     gpu_nv12_avg_ms: f64,
     gpu_nv12_p95_ms: f64,
     gpu_nv12_max_ms: f64,
+    drops_injected: u64,
     stream_reconnect_attempts: u64,
     replay_clip_bytes: u64,
     recorded_bytes: u64,
@@ -69,10 +71,74 @@ fn current_rss_mb() -> f64 {
             0.0
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(status) = fs::read_to_string("/proc/self/status") {
+            for line in status.lines() {
+                if let Some(rest) = line.strip_prefix("VmRSS:") {
+                    if let Some(kb) = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|s| s.parse::<f64>().ok())
+                    {
+                        return kb / 1024.0;
+                    }
+                }
+            }
+        }
+        0.0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let pid = std::process::id().to_string();
+        if let Ok(out) = Command::new("ps")
+            .args(["-o", "rss=", "-p", &pid])
+            .output()
+        {
+            if let Ok(kb) = String::from_utf8_lossy(&out.stdout).trim().parse::<f64>() {
+                return kb / 1024.0;
+            }
+        }
+        0.0
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         0.0
     }
+}
+
+fn verify_recorded_media(ffmpeg: &std::path::Path, rec_path: &std::path::Path) -> Result<bool> {
+    if let Some(ffprobe) = find_ffprobe(Some(ffmpeg)) {
+        let mut probe_cmd = Command::new(&ffprobe);
+        probe_cmd
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "default=noprint_wrappers=1",
+            ])
+            .arg(rec_path);
+        hide_console_window(&mut probe_cmd);
+        let out = probe_cmd.output()?;
+        let txt = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+        return Ok(out.status.success()
+            && (txt.contains("h264") || txt.contains("hevc"))
+            && txt.contains("aac"));
+    }
+
+    // Fallback when ffprobe is stripped from slim Opsi A release bundles: verify decode with ffmpeg itself.
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-v", "info", "-i"])
+        .arg(rec_path)
+        .args(["-t", "2", "-f", "null", "-"]);
+    hide_console_window(&mut cmd);
+    let out = cmd.output()?;
+    let txt = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+    Ok(out.status.success()
+        && (txt.contains("h264") || txt.contains("hevc"))
+        && txt.contains("aac"))
 }
 
 fn parse_cli() -> (u64, u64, Option<PathBuf>, Option<PathBuf>) {
@@ -217,10 +283,13 @@ fn main() -> Result<()> {
 
     let w = 1280u32;
     let h = 720u32;
+    let encoders = probe_encoders(&ffmpeg);
+    let auto_cfg = auto_optimize(None, &encoders, temp_dir.to_string_lossy().into_owned());
+    println!("Selected verified soak encoder: {:?}", auto_cfg.encoder);
     let rec_cfg = RecordingConfig {
         output_dir: temp_dir.to_string_lossy().into_owned(),
         container: OutputContainer::Mkv,
-        encoder: VideoEncoderKind::NvencH264,
+        encoder: auto_cfg.encoder,
         width: w,
         height: h,
         fps: 30,
@@ -396,24 +465,7 @@ fn main() -> Result<()> {
     let _ = h1.join();
     let _ = h2.join();
 
-    let mut ffprobe_valid = false;
-    if let Some(ffprobe) = find_ffprobe(Some(&ffmpeg)) {
-        let mut probe_cmd = Command::new(&ffprobe);
-        probe_cmd
-            .args([
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_type,codec_name",
-                "-of",
-                "default=noprint_wrappers=1",
-            ])
-            .arg(&rec_path);
-        hide_console_window(&mut probe_cmd);
-        let out = probe_cmd.output()?;
-        let txt = String::from_utf8_lossy(&out.stdout);
-        ffprobe_valid = out.status.success() && txt.contains("h264") && txt.contains("aac");
-    }
+    let ffprobe_valid = verify_recorded_media(&ffmpeg, &rec_path)?;
 
     gpu_times_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let avg_ms = gpu_times_ms.iter().sum::<f64>() / gpu_times_ms.len().max(1) as f64;
@@ -437,7 +489,8 @@ fn main() -> Result<()> {
         gpu_nv12_avg_ms: avg_ms,
         gpu_nv12_p95_ms: p95_ms,
         gpu_nv12_max_ms: max_ms,
-        stream_reconnect_attempts: reconnect_total.max(drops_injected.load(Ordering::Relaxed)),
+        drops_injected: drops_injected.load(Ordering::Relaxed),
+        stream_reconnect_attempts: reconnect_total,
         replay_clip_bytes,
         recorded_bytes: final_rec.output_bytes,
         ffprobe_valid,

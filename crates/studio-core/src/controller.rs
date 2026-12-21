@@ -62,7 +62,7 @@ use kanso_modules::{
 use tracing::{info, warn};
 
 use crate::hardening::{
-    crashes_dir, default_backup_path, export_diagnostic_bundle, export_studio_backup,
+    crashes_dir, default_backup_path, export_diagnostic_bundle_with_alerts, export_studio_backup,
     import_studio_backup, SafeModeGuard,
 };
 use crate::updater::{check_for_updates, UpdateStatus};
@@ -86,11 +86,26 @@ fn open_folder_in_os(dir: impl AsRef<Path>) {
     }
 }
 
-fn open_url_in_os(url: &str) {
-    if !url.starts_with("http://127.0.0.1:") {
-        warn!("Blocked opening non-localhost URL: {url}");
-        return;
-    }
+pub fn is_trusted_release_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some(after_prefix) = trimmed.strip_prefix("https://github.com/hayoguyshehe/kanso-cast")
+    else {
+        return false;
+    };
+    let valid_boundary = after_prefix.is_empty() || after_prefix.starts_with('/');
+    let safe_chars = !trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(c, '"' | '\'' | '<' | '>' | '|' | '&' | ';' | '`')
+    });
+    valid_boundary && safe_chars
+}
+
+pub fn should_flag_source_frozen(is_streaming: bool, is_recording: bool, elapsed: Duration) -> bool {
+    (is_streaming || is_recording) && elapsed >= Duration::from_secs(15)
+}
+
+fn spawn_os_url_open(url: &str) {
     #[cfg(windows)]
     {
         let mut cmd = Command::new("rundll32");
@@ -106,6 +121,14 @@ fn open_url_in_os(url: &str) {
     {
         let _ = Command::new("xdg-open").arg(url).spawn();
     }
+}
+
+fn open_url_in_os(url: &str) {
+    if !url.starts_with("http://127.0.0.1:") {
+        warn!("Blocked opening non-localhost URL: {url}");
+        return;
+    }
+    spawn_os_url_open(url);
 }
 
 /// Downscaled RGBA8 frame ready for GPU texture upload into `egui::TextureHandle`.
@@ -1136,6 +1159,14 @@ impl StudioController {
         self.save_profile();
     }
 
+    pub fn begin_layer_transform_edit(&self) {
+        self.push_undo_snapshot();
+    }
+
+    pub fn commit_layer_transform_edit(&self) {
+        self.save_profile();
+    }
+
     pub fn update_layer_transform(
         &self,
         scene_id: &str,
@@ -1840,11 +1871,17 @@ impl StudioController {
 
     pub fn exit_safe_mode(&self) {
         self.safe_mode.store(false, Ordering::Relaxed);
+        self.safe_mode_guard.mark_healthy();
         self.reload_plugins();
     }
 
     pub fn onboarding_completed(&self) -> bool {
         self.onboarding_completed.load(Ordering::Relaxed)
+    }
+
+    pub fn dismiss_onboarding(&self) {
+        self.onboarding_completed.store(true, Ordering::Relaxed);
+        self.save_profile();
     }
 
     pub fn complete_onboarding(&self, goal_preset: u8, enable_rnnoise: bool) {
@@ -1879,8 +1916,14 @@ impl StudioController {
 
     pub fn export_diagnostics(&self) -> Result<PathBuf> {
         let caps_json = serde_json::to_string_pretty(&*self.capabilities.read())?;
+        let alerts_json = serde_json::to_string_pretty(&self.health_alerts())?;
         let plugins_dir = self.plugin_manager.lock().plugins_dir().to_path_buf();
-        export_diagnostic_bundle(&profile_file_path(), &plugins_dir, &caps_json)
+        export_diagnostic_bundle_with_alerts(
+            &profile_file_path(),
+            &plugins_dir,
+            &caps_json,
+            Some(&alerts_json),
+        )
     }
 
     pub fn export_backup(&self, out_path: Option<PathBuf>) -> Result<PathBuf> {
@@ -1896,6 +1939,7 @@ impl StudioController {
         if let Some(saved) = load_profile_from_disk() {
             self.apply_profile_snapshot(saved);
         }
+        *self.overlay_packs.write() = load_overlay_packs_merged(&overlay_packs_file_path());
         self.plugin_manager.lock().reload_all();
         Ok(count)
     }
@@ -1908,6 +1952,22 @@ impl StudioController {
 
     pub fn update_status(&self) -> UpdateStatus {
         self.update_status.read().clone()
+    }
+
+    pub fn open_update_download_url(&self) -> Result<String> {
+        match self.update_status() {
+            UpdateStatus::UpdateAvailable { download_url, .. } => {
+                if download_url.trim().is_empty() {
+                    anyhow::bail!("Tautan unduhan rilis tidak tersedia.");
+                }
+                if !is_trusted_release_url(&download_url) {
+                    anyhow::bail!("URL rilis di luar repositori resmi diblokir demi keamanan.");
+                }
+                spawn_os_url_open(&download_url);
+                Ok(download_url)
+            }
+            _ => anyhow::bail!("Belum ada pembaruan yang tersedia untuk diunduh."),
+        }
     }
 
     pub fn check_updates_async(self: &Arc<Self>) {
@@ -3833,21 +3893,30 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
                 if mic_muted && pre_mute_db > -30.0 {
                     next_alerts.push(HealthAlert {
                         kind: HealthAlertKind::MicMutedWhileSpeaking,
-                        message: "Mic is MUTED while speaking — click to unmute!".to_string(),
+                        message: "Mikrofon BISU saat Anda berbicara — klik Perbaiki untuk membuka mute.".to_string(),
                         active: true,
                     });
                 }
             }
 
-            if mb.frozen_source_warning_enabled && !privacy_shield && ctrl.selected_target.read().is_some() {
+            if mb.frozen_source_warning_enabled
+                && !privacy_shield
+                && ctrl.selected_target.read().is_some()
+                && (is_streaming || is_recording)
+            {
                 if let Some(latest_cap) = ctrl.frame_slot.latest() {
                     if latest_cap.seq != last_capture_seq {
                         last_capture_seq = latest_cap.seq;
                         last_capture_change = Instant::now();
-                    } else if last_capture_change.elapsed() >= Duration::from_secs(4) {
+                    } else if should_flag_source_frozen(
+                        is_streaming,
+                        is_recording,
+                        last_capture_change.elapsed(),
+                    ) {
                         next_alerts.push(HealthAlert {
                             kind: HealthAlertKind::SourceFrozen,
-                            message: "Capture source appears frozen (>4s without new frame)".to_string(),
+                            message: "Sumber capture tampak terhenti (>15d tanpa frame baru)."
+                                .to_string(),
                             active: true,
                         });
                     }
@@ -3869,7 +3938,7 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
                     if started_black.elapsed() >= Duration::from_secs(3) {
                         next_alerts.push(HealthAlert {
                             kind: HealthAlertKind::BlackScreen,
-                            message: "Output canvas appears completely black".to_string(),
+                            message: "Kanvas output tampak hitam sepenuhnya — periksa sumber atau Privacy Shield.".to_string(),
                             active: true,
                         });
                     }
@@ -3883,7 +3952,10 @@ fn run_frame_clock(ctrl: Arc<StudioController>, on_repaint: Arc<dyn Fn() + Send 
             if ctrl.master_lufs() > -4.0 && !privacy_shield {
                 next_alerts.push(HealthAlert {
                     kind: HealthAlertKind::AudioClipping,
-                    message: format!("Master mix too hot ({:.1} LUFS > -4 LUFS)", ctrl.master_lufs()),
+                    message: format!(
+                        "Level audio terlalu keras ({:.1} LUFS > -4 LUFS) — rawan pecah.",
+                        ctrl.master_lufs()
+                    ),
                     active: true,
                 });
             }
@@ -4245,4 +4317,37 @@ fn render_canvas_nv12(
         })
         .collect();
     gpu.render_layers_nv12(out_w, out_h, &inputs, also_rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trusted_release_url_validation() {
+        assert!(is_trusted_release_url(
+            "https://github.com/hayoguyshehe/kanso-cast"
+        ));
+        assert!(is_trusted_release_url(
+            "https://github.com/hayoguyshehe/kanso-cast/releases/tag/v2.5.0"
+        ));
+        assert!(!is_trusted_release_url(
+            "http://github.com/hayoguyshehe/kanso-cast/releases"
+        ));
+        assert!(!is_trusted_release_url(
+            "https://github.com/hayoguyshehe/kanso-cast-evil/releases"
+        ));
+        assert!(!is_trusted_release_url(
+            "https://github.com/hayoguyshehe/kanso-cast/releases?q=a&b=1"
+        ));
+        assert!(!is_trusted_release_url("https://example.com/release"));
+    }
+
+    #[test]
+    fn source_frozen_guard_avoids_idle_false_positives() {
+        assert!(!should_flag_source_frozen(false, false, Duration::from_secs(30)));
+        assert!(!should_flag_source_frozen(true, false, Duration::from_secs(10)));
+        assert!(should_flag_source_frozen(true, false, Duration::from_secs(16)));
+        assert!(should_flag_source_frozen(false, true, Duration::from_secs(15)));
+    }
 }

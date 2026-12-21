@@ -4,16 +4,35 @@ use core_types::{
     LayerFilter, LayerTransform, LayerVisibility, OutputContainer, RateControlMode, SceneLayer,
     SourceKind,
 };
-use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use studio_core::updater::UpdateStatus;
 
 use crate::app::KansoCastApp;
 use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, studio_card};
 use crate::icons;
 use crate::input::render_text_input;
-use crate::live_dock::{LayoutPreset, WorkspaceMode};
+use crate::layout::{ComputedGeometry, ResponsiveTier};
+use crate::live_dock::{ArmedAction, LayoutPreset, WorkspaceMode};
 use crate::popouts::{open_live_feed_popout, open_projector_popout};
 use crate::theme::{ThemeTokens, hsla_rgb};
+
+pub fn compute_popover_anchors(geom: &ComputedGeometry, vp_w: f32) -> (f32, f32, f32, f32) {
+    let bottom_offset = if geom.tier == ResponsiveTier::Portrait {
+        geom.portrait_dock_h + geom.deck_h + 40.0
+    } else {
+        geom.deck_h + 36.0
+    };
+    let src_left = (geom.left_sidebar_w + 16.0).clamp(12.0, (vp_w - 280.0).max(12.0));
+    let aud_left =
+        (geom.left_sidebar_w + geom.center_col_w * 0.45).clamp(12.0, (vp_w - 292.0).max(12.0));
+    let raw_out_right = if !geom.dock_as_drawer && geom.right_dock_w > 0.0 {
+        geom.right_dock_w + 16.0
+    } else {
+        16.0
+    };
+    let out_right = raw_out_right.min((vp_w - 332.0).max(12.0));
+    (bottom_offset, src_left, aud_left, out_right)
+}
 
 pub fn render_menu_popover(
     app: &KansoCastApp,
@@ -22,7 +41,7 @@ pub fn render_menu_popover(
 ) -> Stateful<Div> {
     let profiles = app.controller.list_named_profiles();
     let upd = app.controller.update_status();
-    let upd_label = match upd {
+    let upd_label = match &upd {
         UpdateStatus::Idle => "Cek Update".to_string(),
         UpdateStatus::Checking => "Mengecek update...".to_string(),
         UpdateStatus::UpToDate(v) => format!("Terbaru (v{v})"),
@@ -34,6 +53,7 @@ pub fn render_menu_popover(
     for (idx, name) in profiles.into_iter().take(6).enumerate() {
         let n_load = name.clone();
         let n_del = name.clone();
+        let del_armed = app.is_armed(&ArmedAction::DeleteProfile(name));
         prof_list = prof_list.child(
             div()
                 .w_full()
@@ -45,7 +65,7 @@ pub fn render_menu_popover(
                     pill_button(
                         SharedString::from(format!("prof-load-{idx}")),
                         t,
-                        name.clone(),
+                        n_load.clone(),
                         false,
                         t.accent,
                     )
@@ -68,13 +88,24 @@ pub fn render_menu_popover(
                         SharedString::from(format!("prof-del-{idx}")),
                         t,
                         icons::TRASH,
-                        "",
-                        false,
+                        if del_armed { "Yakin?" } else { "" },
+                        del_armed,
                         t.danger,
                     )
                     .px_1p5()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let _ = this.controller.delete_named_profile(&n_del);
+                        if this.arm_or_confirm(
+                            ArmedAction::DeleteProfile(n_del.clone()),
+                            "Klik ikon hapus sekali lagi dalam 3.5d untuk menghapus profil ini",
+                        ) {
+                            match this.controller.delete_named_profile(&n_del) {
+                                Ok(()) => {
+                                    this.status_toast =
+                                        Some((true, format!("Profil '{n_del}' dihapus")));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                        }
                         cx.notify();
                     })),
                 ),
@@ -217,6 +248,7 @@ pub fn render_menu_popover(
                                 .flex_1()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.simple_mode = true;
+                                    this.save_layout_if_enabled();
                                     cx.notify();
                                 })),
                         )
@@ -225,6 +257,7 @@ pub fn render_menu_popover(
                                 .flex_1()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.simple_mode = false;
+                                    this.save_layout_if_enabled();
                                     cx.notify();
                                 })),
                         ),
@@ -245,6 +278,7 @@ pub fn render_menu_popover(
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.auto_on_air_mode = !this.auto_on_air_mode;
+                        this.save_layout_if_enabled();
                         cx.notify();
                     })),
                 )
@@ -264,6 +298,7 @@ pub fn render_menu_popover(
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.auto_focus_on_air = !this.auto_focus_on_air;
+                        this.save_layout_if_enabled();
                         cx.notify();
                     })),
                 )
@@ -376,14 +411,8 @@ pub fn render_menu_popover(
                             pill_icon_button("menu-remux", t, icons::VIDEO, "Remux MKV->MP4", false, t.warn)
                                 .flex_1()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    match this.controller.remux_recording_to_mp4(None) {
-                                        Ok(p) => {
-                                            this.status_toast =
-                                                Some((true, format!("Remux selesai: {}", p.display())));
-                                        }
-                                        Err(err) => this.status_toast = Some((false, err.to_string())),
-                                    }
                                     this.menu_open = false;
+                                    this.trigger_remux_async(cx);
                                     cx.notify();
                                 })),
                         )
@@ -445,10 +474,34 @@ pub fn render_menu_popover(
                             t,
                             cx,
                         )))
-                        .child(
-                            pill_button("menu-imp-btn", t, "Restore", false, t.warn).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    let p = PathBuf::from(this.inputs.value("menu.import_backup", ""));
+                        .child({
+                            let imp_path_trimmed =
+                                app.inputs.value("menu.import_backup", "").trim().to_string();
+                            let imp_armed = !imp_path_trimmed.is_empty()
+                                && app.is_armed(&ArmedAction::RestoreBackup(imp_path_trimmed));
+                            pill_button(
+                                "menu-imp-btn",
+                                t,
+                                if imp_armed { "Yakin Restore?" } else { "Restore" },
+                                imp_armed,
+                                if imp_armed { t.danger } else { t.warn },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let raw = this.inputs.value("menu.import_backup", "");
+                                let trimmed = raw.trim().to_string();
+                                if trimmed.is_empty() {
+                                    this.status_toast = Some((
+                                        false,
+                                        "Masukkan path file .kansobackup terlebih dahulu".to_string(),
+                                    ));
+                                    cx.notify();
+                                    return;
+                                }
+                                if this.arm_or_confirm(
+                                    ArmedAction::RestoreBackup(trimmed.clone()),
+                                    "Klik Restore sekali lagi dalam 3.5d untuk menimpa profil aktif dengan backup ini",
+                                ) {
+                                    let p = PathBuf::from(&trimmed);
                                     match this.controller.import_backup(&p) {
                                         Ok(n) => {
                                             this.status_toast =
@@ -456,10 +509,10 @@ pub fn render_menu_popover(
                                         }
                                         Err(err) => this.status_toast = Some((false, err.to_string())),
                                     }
-                                    cx.notify();
-                                }),
-                            ),
-                        ),
+                                }
+                                cx.notify();
+                            }))
+                        }),
                 )
                 .child(
                     div()
@@ -482,8 +535,53 @@ pub fn render_menu_popover(
                                 cx.notify();
                             })),
                         )
-                        .child(
-                            pill_icon_button(
+                        .child(match &upd {
+                            UpdateStatus::UpdateAvailable { version, .. } => div()
+                                .flex_1()
+                                .flex()
+                                .flex_row()
+                                .gap_1()
+                                .child(
+                                    cta_button(
+                                        "menu-upd-btn",
+                                        t,
+                                        icons::ARROW_SQUARE_OUT,
+                                        format!("Unduh v{version}"),
+                                        t.ok,
+                                    )
+                                    .flex_1()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        match this.controller.open_update_download_url() {
+                                            Ok(url) => {
+                                                this.status_toast = Some((
+                                                    true,
+                                                    format!("Halaman rilis dibuka: {url}"),
+                                                ));
+                                            }
+                                            Err(err) => {
+                                                this.status_toast = Some((false, err.to_string()));
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                                )
+                                .child(
+                                    pill_icon_button(
+                                        "menu-upd-recheck",
+                                        t,
+                                        icons::ARROWS_CLOCKWISE,
+                                        "",
+                                        false,
+                                        t.accent2,
+                                    )
+                                    .px_1p5()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.controller.check_updates_async();
+                                        cx.notify();
+                                    })),
+                                )
+                                .into_any_element(),
+                            _ => pill_icon_button(
                                 "menu-upd-btn",
                                 t,
                                 icons::ARROWS_CLOCKWISE,
@@ -495,8 +593,9 @@ pub fn render_menu_popover(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.controller.check_updates_async();
                                 cx.notify();
-                            })),
-                        ),
+                            }))
+                            .into_any_element(),
+                        }),
                 ),
         )
 }
@@ -585,11 +684,42 @@ pub fn render_optimizer_modal(
                         .justify_between()
                         .gap_2()
                         .child(
-                            pill_icon_button("opt-recheck", t, icons::ARROWS_CLOCKWISE, "Analisa Ulang", false, t.accent2)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let _ = this.controller.run_auto_optimizer();
-                                    cx.notify();
-                                })),
+                            pill_icon_button(
+                                "opt-recheck",
+                                t,
+                                icons::ARROWS_CLOCKWISE,
+                                if app.optimizer_busy {
+                                    "Menganalisa..."
+                                } else {
+                                    "Analisa Ulang"
+                                },
+                                app.optimizer_busy,
+                                t.accent2,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.optimizer_busy {
+                                    return;
+                                }
+                                this.optimizer_busy = true;
+                                this.status_toast =
+                                    Some((true, "Menganalisa GPU & encoder FFmpeg...".into()));
+                                let ctrl = this.controller.clone();
+                                cx.spawn(async move |this, cx| {
+                                    cx.background_executor()
+                                        .spawn(async move {
+                                            let _ = ctrl.run_auto_optimizer();
+                                        })
+                                        .await;
+                                    let _ = this.update(cx, |app, cx| {
+                                        app.optimizer_busy = false;
+                                        app.status_toast =
+                                            Some((true, "Analisa hardware selesai".into()));
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                                cx.notify();
+                            })),
                         )
                         .child(
                             cta_button("opt-apply", t, icons::CHECK, "Terapkan Pengaturan Terbaik", t.ok)
@@ -699,8 +829,11 @@ pub fn render_permission_modal(
 pub fn render_source_add_popover(
     app: &KansoCastApp,
     t: &ThemeTokens,
+    geom: &ComputedGeometry,
+    vp_w: f32,
     cx: &mut Context<KansoCastApp>,
 ) -> Stateful<Div> {
+    let (bottom_offset, src_left, _, _) = compute_popover_anchors(geom, vp_w);
     let webcams = app.controller.webcams();
     let cam_idx = webcams.first().map(|w| w.index).unwrap_or(0);
     let cam_name = webcams
@@ -883,8 +1016,8 @@ pub fn render_source_add_popover(
             div()
                 .id("src-pop-card")
                 .absolute()
-                .bottom(px(app.bottom_deck_h + 36.0))
-                .left(px(176.0))
+                .bottom(px(bottom_offset))
+                .left(px(src_left))
                 .w(px(268.0))
                 .p_2p5()
                 .bg(t.bg_panel)
@@ -910,8 +1043,11 @@ pub fn render_source_add_popover(
 pub fn render_app_audio_popover(
     app: &KansoCastApp,
     t: &ThemeTokens,
+    geom: &ComputedGeometry,
+    vp_w: f32,
     cx: &mut Context<KansoCastApp>,
 ) -> Stateful<Div> {
+    let (bottom_offset, _, aud_left, _) = compute_popover_anchors(geom, vp_w);
     let procs = app.controller.audio_processes();
     let mut list = div()
         .id("app-aud-scroll")
@@ -961,8 +1097,8 @@ pub fn render_app_audio_popover(
             div()
                 .id("aud-pop-card")
                 .absolute()
-                .bottom(px(app.bottom_deck_h + 36.0))
-                .left(px(400.0))
+                .bottom(px(bottom_offset))
+                .left(px(aud_left))
                 .w(px(280.0))
                 .p_2p5()
                 .bg(t.bg_panel)
@@ -997,17 +1133,15 @@ pub fn render_app_audio_popover(
 pub fn render_output_popover(
     app: &KansoCastApp,
     t: &ThemeTokens,
+    geom: &ComputedGeometry,
+    vp_w: f32,
     cx: &mut Context<KansoCastApp>,
 ) -> Stateful<Div> {
     let caps = app.controller.capabilities();
     let cfg = app.controller.config();
     let scfg = app.controller.stream_config();
     let encoders = caps.available_encoders.clone();
-    let dock_offset = if app.hub_open && !app.is_focus_active() {
-        app.right_dock_w + 16.0
-    } else {
-        16.0
-    };
+    let (bottom_offset, _, _, dock_offset) = compute_popover_anchors(geom, vp_w);
 
     let mut dly_row = div().w_full().flex().flex_row().items_center().gap_1().child(
         div()
@@ -1029,7 +1163,7 @@ pub fn render_output_popover(
             .on_click(cx.listener(move |this, _, _, cx| {
                 let mut next = this.controller.stream_config();
                 next.stream_delay_secs = d;
-                let _ = this.controller.update_stream_config(next);
+                this.apply_stream_config(next);
                 cx.notify();
             })),
         );
@@ -1047,7 +1181,7 @@ pub fn render_output_popover(
             div()
                 .id("output-pop-card")
                 .absolute()
-                .bottom(px(app.bottom_deck_h + 36.0))
+                .bottom(px(bottom_offset))
                 .right(px(dock_offset))
                 .w(px(320.0))
                 .p_3()
@@ -1101,7 +1235,7 @@ pub fn render_output_popover(
                                         .map(|i| (i + 1) % encoders.len())
                                         .unwrap_or(0);
                                     next_cfg.encoder = encoders[idx];
-                                    let _ = this.controller.update_recording_config(next_cfg);
+                                    this.apply_recording_config(next_cfg);
                                 }
                                 cx.notify();
                             })),
@@ -1121,7 +1255,7 @@ pub fn render_output_popover(
                                     RateControlMode::Cbr => RateControlMode::Cqp,
                                     RateControlMode::Cqp => RateControlMode::Vbr,
                                 };
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                         ),
@@ -1138,7 +1272,7 @@ pub fn render_output_popover(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let mut next = this.controller.config();
                                     next.fps = 30;
-                                    let _ = this.controller.update_recording_config(next);
+                                    this.apply_recording_config(next);
                                     cx.notify();
                                 })),
                         )
@@ -1148,7 +1282,7 @@ pub fn render_output_popover(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let mut next = this.controller.config();
                                     next.fps = 60;
-                                    let _ = this.controller.update_recording_config(next);
+                                    this.apply_recording_config(next);
                                     cx.notify();
                                 })),
                         )
@@ -1164,7 +1298,7 @@ pub fn render_output_popover(
                                 let mut next = this.controller.config();
                                 next.keyframe_interval_secs =
                                     if next.keyframe_interval_secs == 2 { 1 } else { 2 };
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                         ),
@@ -1187,7 +1321,7 @@ pub fn render_output_popover(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.config();
                                 next.container = OutputContainer::Mkv;
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                         )
@@ -1203,7 +1337,7 @@ pub fn render_output_popover(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.config();
                                 next.container = OutputContainer::Mp4;
-                                let _ = this.controller.update_recording_config(next);
+                                this.apply_recording_config(next);
                                 cx.notify();
                             })),
                         )
@@ -1213,7 +1347,7 @@ pub fn render_output_popover(
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let mut next = this.controller.config();
                                     next.auto_remux_mkv = !next.auto_remux_mkv;
-                                    let _ = this.controller.update_recording_config(next);
+                                    this.apply_recording_config(next);
                                     cx.notify();
                                 })),
                         ),
@@ -1237,7 +1371,7 @@ pub fn render_output_popover(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
                                 next.auto_reconnect = !next.auto_reconnect;
-                                let _ = this.controller.update_stream_config(next);
+                                this.apply_stream_config(next);
                                 cx.notify();
                             })),
                         )
@@ -1253,7 +1387,7 @@ pub fn render_output_popover(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
                                 next.dynamic_bitrate = !next.dynamic_bitrate;
-                                let _ = this.controller.update_stream_config(next);
+                                this.apply_stream_config(next);
                                 cx.notify();
                             })),
                         ),
@@ -1413,10 +1547,13 @@ pub fn render_shortcuts_modal(
                                 false,
                                 t.accent2,
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window: &mut Window, cx| {
                                 this.shortcuts_open = false;
                                 this.cmd_palette_open = true;
                                 this.cmd_selected_idx = 0;
+                                this.inputs.set("cmd.query", "");
+                                this.inputs.focus("cmd.query", "");
+                                window.focus(&this.focus_handle, cx);
                                 cx.notify();
                             })),
                         )
@@ -1429,4 +1566,24 @@ pub fn render_shortcuts_modal(
                         ),
                 ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{PersistedLayout, compute_geometry};
+
+    #[test]
+    fn popover_anchors_stay_within_viewport_all_tiers() {
+        let mut layout = PersistedLayout::default();
+        layout.ultrawide_dual_dock = true;
+        for (w, h) in [(1080.0, 1920.0), (960.0, 1040.0), (1380.0, 860.0), (2560.0, 1080.0)] {
+            let geom = compute_geometry(w, h, true, 0.0, &layout);
+            let (bottom, src_l, aud_l, out_r) = compute_popover_anchors(&geom, w);
+            assert!(bottom >= 200.0 && bottom < h, "bottom {bottom} out of bounds for {w}x{h}");
+            assert!(src_l >= 12.0 && src_l + 268.0 <= w - 12.0, "src {src_l} overflows {w}");
+            assert!(aud_l >= 12.0 && aud_l + 280.0 <= w - 12.0, "aud {aud_l} overflows {w}");
+            assert!(out_r >= 12.0 && w - out_r - 320.0 >= 12.0, "out_r {out_r} overflows {w}");
+        }
+    }
 }
