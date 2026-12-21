@@ -323,6 +323,26 @@ pub fn render_menu_popover(
                         cx.notify();
                     })),
                 )
+                .child({
+                    let island_on = app.controller.is_island_active();
+                    pill_icon_button(
+                        "menu-island-toggle",
+                        t,
+                        icons::SPARKLE,
+                        if island_on {
+                            "Kanso Island Co-Pilot: AKTIF"
+                        } else {
+                            "Kanso Island Co-Pilot: OFF"
+                        },
+                        island_on,
+                        t.accent2,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_kanso_island(cx);
+                        cx.notify();
+                    }))
+                })
                 .child(
                     div()
                         .flex()

@@ -160,21 +160,20 @@ pub fn mask_secret(val: &str) -> String {
     "•".repeat(count)
 }
 
-/// Renders a theme-native GPUI interactive single-line text input field with focus border,
-/// clipboard paste (`Ctrl+V`), masking for stream/API keys, and live caret indicator.
 #[allow(clippy::too_many_arguments)]
-pub fn render_text_input(
+pub fn render_generic_text_input<V: 'static>(
     elem_id: impl Into<ElementId>,
     key: &str,
     placeholder: &str,
     fallback: &str,
     masked: bool,
-    app: &KansoCastApp,
+    inputs: &InputStore,
     t: &ThemeTokens,
-    cx: &mut Context<KansoCastApp>,
+    cx: &mut Context<V>,
+    on_focus: impl Fn(&mut V, &str, &str, &mut Window, &mut Context<V>) + 'static,
 ) -> Stateful<Div> {
-    let focused = app.inputs.is_focused(key);
-    let raw_val = app.inputs.value(key, fallback);
+    let focused = inputs.is_focused(key);
+    let raw_val = inputs.value(key, fallback);
     let display_text = if raw_val.is_empty() && !focused {
         placeholder.to_string()
     } else {
@@ -224,11 +223,39 @@ pub fn render_text_input(
         .truncate()
         .child(display_text)
         .on_click(cx.listener(move |this, _, window: &mut Window, cx| {
-            this.inputs.focus(&key_owned, &seed_owned);
-            window.focus(&this.focus_handle, cx);
+            on_focus(this, &key_owned, &seed_owned, window, cx);
             cx.stop_propagation();
             cx.notify();
         }))
+}
+
+/// Renders a theme-native GPUI interactive single-line text input field with focus border,
+/// clipboard paste (`Ctrl+V`), masking for stream/API keys, and live caret indicator.
+#[allow(clippy::too_many_arguments)]
+pub fn render_text_input(
+    elem_id: impl Into<ElementId>,
+    key: &str,
+    placeholder: &str,
+    fallback: &str,
+    masked: bool,
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    render_generic_text_input(
+        elem_id,
+        key,
+        placeholder,
+        fallback,
+        masked,
+        &app.inputs,
+        t,
+        cx,
+        |this, key, seed, window, cx| {
+            this.inputs.focus(key, seed);
+            window.focus(&this.focus_handle, cx);
+        },
+    )
 }
 
 #[cfg(test)]

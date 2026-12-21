@@ -58,6 +58,8 @@ use kanso_modules::{
     SoundPad, SoundboardTtsService, StreamDeckService, SubtitleConfig, SubtitleCue,
     VirtualCamService, VirtualCamStats, VmcTrackingState, VrmConfig, VrmVtuberService,
     VtsHotkeyInfo, MAX_GUEST_SLOTS,
+    ask_island_assistant, IslandAssistantReply, IslandChatEntry, IslandConfig, IslandNoteItem,
+    IslandService, IslandTimerState, IslandToolAction, StudioContextSnapshot,
 };
 use tracing::{info, warn};
 
@@ -229,6 +231,7 @@ pub struct StudioController {
     virtual_cam_service: Mutex<Option<VirtualCamService>>,
     browser_source_service: Mutex<Option<BrowserSourceService>>,
     guest_collab_service: Mutex<Option<GuestCollabService>>,
+    island_service: Mutex<Option<IslandService>>,
     chat_overlay_visible: AtomicBool,
     undo_stack: Mutex<Vec<Vec<Scene>>>,
     redo_stack: Mutex<Vec<Vec<Scene>>>,
@@ -433,6 +436,7 @@ impl StudioController {
             virtual_cam_service: Mutex::new(None),
             browser_source_service: Mutex::new(None),
             guest_collab_service: Mutex::new(None),
+            island_service: Mutex::new(None),
             chat_overlay_visible: AtomicBool::new(true),
             undo_stack: Mutex::new(Vec::new()),
             redo_stack: Mutex::new(Vec::new()),
@@ -2364,6 +2368,19 @@ impl StudioController {
                     *guard = Some(srv);
                 }
             }
+            "mod.kanso-island" => {
+                let mut guard = self.island_service.lock();
+                if guard.is_none() {
+                    let dir = {
+                        let mgr = self.module_manager.lock();
+                        mgr.root_dir()
+                            .parent()
+                            .unwrap_or_else(|| mgr.root_dir())
+                            .join("kanso-island")
+                    };
+                    *guard = Some(IslandService::open(&dir));
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -2454,6 +2471,9 @@ impl StudioController {
                 for idx in 1..=MAX_GUEST_SLOTS {
                     feeds.remove(&("mod.guest-collab".into(), format!("guest-{idx}")));
                 }
+            }
+            "mod.kanso-island" => {
+                *self.island_service.lock() = None;
             }
             _ => {}
         }
@@ -3311,6 +3331,415 @@ impl StudioController {
         parse_model3_json(path)
     }
 
+    pub fn is_island_active(&self) -> bool {
+        if !self.is_module_installed("mod.kanso-island") {
+            return false;
+        }
+        self.island_service
+            .lock()
+            .as_ref()
+            .map(|s| s.config().enabled)
+            .unwrap_or(false)
+    }
+
+    pub fn set_island_enabled(&self, enabled: bool) -> Result<()> {
+        if enabled {
+            if !self.is_module_installed("mod.kanso-island") {
+                self.install_module("mod.kanso-island")?;
+            }
+            if let Some(ref srv) = *self.island_service.lock() {
+                let mut cfg = srv.config();
+                cfg.enabled = true;
+                srv.set_config(cfg);
+            }
+        } else {
+            if let Some(ref srv) = *self.island_service.lock() {
+                let cfg = srv.config();
+                srv.set_config(cfg);
+            }
+            if self.is_module_installed("mod.kanso-island") {
+                self.uninstall_module("mod.kanso-island")?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn island_config(&self) -> IslandConfig {
+        self.island_service
+            .lock()
+            .as_ref()
+            .map(IslandService::config)
+            .unwrap_or_default()
+    }
+
+    pub fn set_island_config(&self, cfg: IslandConfig) {
+        let want_enabled = cfg.enabled;
+        let mut persist_cfg = cfg;
+        persist_cfg.enabled = true;
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.set_config(persist_cfg.clone());
+        }
+        if !want_enabled {
+            let _ = self.set_island_enabled(false);
+        } else if !self.is_module_installed("mod.kanso-island") {
+            if self.install_module("mod.kanso-island").is_ok() {
+                if let Some(ref srv) = *self.island_service.lock() {
+                    srv.set_config(persist_cfg);
+                }
+            }
+        }
+    }
+
+    pub fn island_snapshot_context(&self) -> StudioContextSnapshot {
+        let rec_cfg = self.config();
+        let rec_stats = self.recording_stats();
+        let stream_stats = self.stream_stats();
+        let replay_stats = self.replay_stats();
+        let scenes_vec = self.scenes();
+        let active_scene_id = self.active_scene_id();
+        let active_scene_name = scenes_vec
+            .iter()
+            .find(|s| s.id == active_scene_id)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| active_scene_id.clone());
+
+        let channels = self.audio_channels();
+        let mic = channels.iter().find(|c| {
+            matches!(c.source_kind, core_types::AudioSourceKind::Microphone)
+                || c.id.to_ascii_lowercase().contains("mic")
+        });
+
+        let (fps, drop_pct, bitrate_kbps) = if stream_stats.is_streaming {
+            let fps = if stream_stats.current_fps > 0.0 {
+                stream_stats.current_fps.round() as u32
+            } else {
+                rec_cfg.fps
+            };
+            let total = stream_stats.frames_sent + stream_stats.frames_dropped;
+            let drop = if total > 0 {
+                (stream_stats.frames_dropped as f32 / total as f32) * 100.0
+            } else {
+                0.0
+            };
+            let bitrate = if stream_stats.active_bitrate_kbps > 0 {
+                stream_stats.active_bitrate_kbps
+            } else {
+                rec_cfg.video_bitrate_kbps
+            };
+            (fps, drop, bitrate)
+        } else {
+            let fps = if rec_stats.is_recording && rec_stats.current_fps > 0.0 {
+                rec_stats.current_fps.round() as u32
+            } else {
+                rec_cfg.fps
+            };
+            let total = rec_stats.frames_encoded + rec_stats.frames_dropped;
+            let drop = if total > 0 {
+                (rec_stats.frames_dropped as f32 / total as f32) * 100.0
+            } else {
+                0.0
+            };
+            (fps, drop, rec_cfg.video_bitrate_kbps)
+        };
+
+        let recent_chat = self
+            .chat_pro_messages()
+            .into_iter()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| format!("{}: {}", m.author, m.text))
+            .collect();
+
+        StudioContextSnapshot {
+            is_streaming: stream_stats.is_streaming,
+            is_recording: rec_stats.is_recording,
+            is_paused: rec_stats.is_paused,
+            replay_running: replay_stats.is_running,
+            studio_mode: self.is_studio_mode(),
+            privacy_shield: self.is_privacy_shield_active(),
+            fps,
+            drop_pct,
+            bitrate_kbps,
+            encoder_name: format!("{:?}", rec_cfg.encoder),
+            canvas_label: format!("{}x{}", rec_cfg.width, rec_cfg.height),
+            active_scene_id,
+            active_scene_name,
+            scenes: scenes_vec.into_iter().map(|s| (s.id, s.name)).collect(),
+            mic_muted: mic.map(|c| c.muted).unwrap_or(false),
+            mic_rnnoise: mic.map(|c| c.dsp.noise_suppression).unwrap_or(false),
+            mic_compressor: mic.map(|c| c.dsp.compressor_enabled).unwrap_or(false),
+            master_lufs: self.master_lufs(),
+            health_alerts: self.health_alerts(),
+            active_overlay: self
+                .active_html_template_filename()
+                .or_else(|| self.active_overlay_pack_id()),
+            recent_chat,
+        }
+    }
+
+    pub fn island_ask_assistant(&self, query: &str, force_ai: bool) -> IslandAssistantReply {
+        let ctx = self.island_snapshot_context();
+        let ai_cfg = self.ai_config();
+        let now = IslandService::now_hhmm();
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.push_history(IslandChatEntry {
+                role: "user".to_string(),
+                text: query.trim().to_string(),
+                source: String::new(),
+                actions: Vec::new(),
+                timestamp: now.clone(),
+            });
+        }
+        let reply = ask_island_assistant(query, &ctx, &ai_cfg, force_ai);
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.push_history(IslandChatEntry {
+                role: "assistant".to_string(),
+                text: reply.reply.clone(),
+                source: if reply.used_ai { "AI" } else { "Lokal 0ms" }.to_string(),
+                actions: reply.actions.clone(),
+                timestamp: IslandService::now_hhmm(),
+            });
+        }
+        reply
+    }
+
+    pub fn island_execute_action(&self, action: IslandToolAction) -> Result<String> {
+        match action {
+            IslandToolAction::SwitchScene {
+                scene_id,
+                scene_name,
+            } => {
+                let scenes = self.scenes();
+                let found = scenes
+                    .iter()
+                    .find(|s| s.id == scene_id)
+                    .or_else(|| {
+                        let name_low = scene_name.to_ascii_lowercase();
+                        scenes
+                            .iter()
+                            .find(|s| s.name.to_ascii_lowercase() == name_low || s.name.to_ascii_lowercase().contains(&name_low))
+                    })
+                    .cloned()
+                    .ok_or_else(|| anyhow!("Adegan '{}' tidak ditemukan", scene_name))?;
+                self.set_active_scene(&found.id);
+                Ok(format!("Pindah ke adegan '{}'", found.name))
+            }
+            IslandToolAction::ToggleMicMute { muted } => {
+                let channels = self.audio_channels();
+                let mics: Vec<_> = channels
+                    .into_iter()
+                    .filter(|c| {
+                        matches!(c.source_kind, core_types::AudioSourceKind::Microphone)
+                            || c.id.to_ascii_lowercase().contains("mic")
+                    })
+                    .collect();
+                if mics.is_empty() {
+                    anyhow::bail!("Kanal mikrofon tidak ditemukan");
+                }
+                for ch in mics {
+                    self.set_audio_channel(&ch.id, ch.volume, muted);
+                }
+                Ok(if muted {
+                    "Mikrofon dibisukan".to_string()
+                } else {
+                    "Mikrofon dibuka (unmute)".to_string()
+                })
+            }
+            IslandToolAction::ToggleMicRnnoise { enabled } => {
+                let channels = self.audio_channels();
+                let mics: Vec<_> = channels
+                    .into_iter()
+                    .filter(|c| {
+                        matches!(c.source_kind, core_types::AudioSourceKind::Microphone)
+                            || c.id.to_ascii_lowercase().contains("mic")
+                    })
+                    .collect();
+                if mics.is_empty() {
+                    anyhow::bail!("Kanal mikrofon tidak ditemukan");
+                }
+                for ch in mics {
+                    let mut dsp = ch.dsp.clone();
+                    dsp.noise_suppression = enabled;
+                    self.set_channel_dsp(&ch.id, dsp);
+                }
+                Ok(if enabled {
+                    "RNNoise mikrofon diaktifkan".to_string()
+                } else {
+                    "RNNoise mikrofon dimatikan".to_string()
+                })
+            }
+            IslandToolAction::ToggleMicCompressor { enabled } => {
+                let channels = self.audio_channels();
+                let mics: Vec<_> = channels
+                    .into_iter()
+                    .filter(|c| {
+                        matches!(c.source_kind, core_types::AudioSourceKind::Microphone)
+                            || c.id.to_ascii_lowercase().contains("mic")
+                    })
+                    .collect();
+                if mics.is_empty() {
+                    anyhow::bail!("Kanal mikrofon tidak ditemukan");
+                }
+                for ch in mics {
+                    let mut dsp = ch.dsp.clone();
+                    dsp.compressor_enabled = enabled;
+                    self.set_channel_dsp(&ch.id, dsp);
+                }
+                Ok(if enabled {
+                    "Compressor mikrofon diaktifkan".to_string()
+                } else {
+                    "Compressor mikrofon dimatikan".to_string()
+                })
+            }
+            IslandToolAction::QuickFixHealthAlert { kind } => self.quick_fix_health_alert(kind),
+            IslandToolAction::TogglePrivacyShield => {
+                let active = self.toggle_privacy_shield();
+                Ok(if active {
+                    "Mode Privasi diaktifkan".to_string()
+                } else {
+                    "Mode Privasi dimatikan".to_string()
+                })
+            }
+            IslandToolAction::SaveReplayClip => {
+                let path = self.save_replay_clip()?;
+                Ok(format!("Klip replay tersimpan: {}", path.display()))
+            }
+            IslandToolAction::DropHighlightMarker { label } => {
+                let marker = self.drop_highlight_marker(&label);
+                Ok(format!("Highlight '{}' ditandai", marker.label))
+            }
+            IslandToolAction::TakeSnapshot => {
+                let path = self.take_program_snapshot()?;
+                Ok(format!("Snapshot tersimpan: {}", path.display()))
+            }
+            IslandToolAction::StartRecording => {
+                self.start_recording()?;
+                Ok("Rekaman dimulai".to_string())
+            }
+            IslandToolAction::StopRecording => {
+                self.stop_recording()?;
+                Ok("Rekaman dihentikan".to_string())
+            }
+            IslandToolAction::StartLive => {
+                self.start_streaming()?;
+                Ok("Livestream dimulai".to_string())
+            }
+            IslandToolAction::StopLive => {
+                self.stop_streaming()?;
+                Ok("Livestream dihentikan".to_string())
+            }
+            IslandToolAction::ToggleStudioMode => {
+                let next = !self.is_studio_mode();
+                self.set_studio_mode(next);
+                Ok(if next {
+                    "Studio Mode diaktifkan".to_string()
+                } else {
+                    "Studio Mode dimatikan".to_string()
+                })
+            }
+            IslandToolAction::SetCanvasPreset { preset } => {
+                self.set_canvas_mode(preset)?;
+                Ok(format!("Preset kanvas diubah ke {:?}", preset))
+            }
+            IslandToolAction::DeactivateOverlay => {
+                let scene_id = self.active_scene_id();
+                let removed = self.deactivate_html_template_on_scene(&scene_id);
+                self.set_active_overlay_pack(None);
+                Ok(if removed {
+                    "Overlay adegan dinonaktifkan".to_string()
+                } else {
+                    "Overlay aktif dibersihkan".to_string()
+                })
+            }
+            IslandToolAction::StartTimer { label, minutes } => {
+                let secs = u64::from(minutes.max(1)) * 60;
+                self.island_start_timer(&label, secs);
+                Ok(format!("Timer '{}' {} menit dimulai", label, minutes.max(1)))
+            }
+            IslandToolAction::AddNote { text } => {
+                self.island_add_note(&text);
+                Ok(format!("Catatan ditambahkan: {}", text.trim()))
+            }
+        }
+    }
+
+    pub fn island_history(&self) -> Vec<IslandChatEntry> {
+        self.island_service
+            .lock()
+            .as_ref()
+            .map(IslandService::history)
+            .unwrap_or_default()
+    }
+
+    pub fn island_clear_history(&self) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.clear_history();
+        }
+    }
+
+    pub fn island_notes(&self) -> Vec<IslandNoteItem> {
+        self.island_service
+            .lock()
+            .as_ref()
+            .map(IslandService::notes)
+            .unwrap_or_default()
+    }
+
+    pub fn island_add_note(&self, text: &str) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.add_note(text);
+        }
+    }
+
+    pub fn island_toggle_note(&self, id: &str) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.toggle_note(id);
+        }
+    }
+
+    pub fn island_delete_note(&self, id: &str) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.delete_note(id);
+        }
+    }
+
+    pub fn island_timer(&self) -> IslandTimerState {
+        self.island_service
+            .lock()
+            .as_ref()
+            .map(IslandService::timer)
+            .unwrap_or_default()
+    }
+
+    pub fn island_start_timer(&self, label: &str, secs: u64) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.start_timer(label, secs);
+        }
+    }
+
+    pub fn island_stop_timer(&self) {
+        if let Some(ref srv) = *self.island_service.lock() {
+            srv.stop_timer();
+        }
+    }
+
+    pub fn island_tick_timer(&self) -> Option<String> {
+        self.island_service
+            .lock()
+            .as_ref()
+            .and_then(IslandService::tick_timer)
+    }
+
+    pub fn island_check_hydration(&self) -> Option<String> {
+        self.island_service
+            .lock()
+            .as_ref()
+            .and_then(IslandService::check_hydration_nudge)
+    }
+
     pub fn shutdown(&self) {
         if self.shutdown_flag.swap(true, Ordering::SeqCst) {
             return;
@@ -3332,6 +3761,7 @@ impl StudioController {
         self.stop_module_runtime("mod.virtual-camera");
         self.stop_module_runtime("mod.browser-source");
         self.stop_module_runtime("mod.guest-collab");
+        self.stop_module_runtime("mod.kanso-island");
         self.plugin_manager.lock().shutdown();
         if let Err(err) = self.stop_streaming() {
             warn!("Error stopping livestream on shutdown: {err}");

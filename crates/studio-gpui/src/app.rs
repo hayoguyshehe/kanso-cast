@@ -27,6 +27,7 @@ use crate::components::{
 };
 use crate::icons::{self, ph_icon};
 use crate::input::{InputStore, render_text_input};
+use crate::island_window::open_kanso_island_window;
 use crate::layout::{
     PersistedLayout, ResponsiveTier, classify_tier, compute_geometry, load_layout, save_layout,
 };
@@ -273,6 +274,14 @@ impl KansoCastApp {
                 }
             }
         }
+        if self.controller.is_island_active() && !self.controller.island_config().floating_desktop {
+            if let Some(msg) = self.controller.island_tick_timer() {
+                self.status_toast = Some((true, msg));
+            }
+            if let Some(nudge) = self.controller.island_check_hydration() {
+                self.status_toast = Some((true, nudge));
+            }
+        }
     }
 
     pub fn is_focus_active(&self) -> bool {
@@ -390,6 +399,135 @@ impl KansoCastApp {
         self.controller
             .update_layer_transform(scene_id, layer_id, is_portrait, next);
         self.controller.commit_layer_transform_edit();
+    }
+
+    pub fn toggle_kanso_island(&mut self, cx: &mut Context<Self>) {
+        let next = !self.controller.is_island_active();
+        if let Err(err) = self.controller.set_island_enabled(next) {
+            self.status_toast = Some((false, format!("Gagal ubah Kanso Island: {err}")));
+            return;
+        }
+        if next {
+            if self.controller.island_config().floating_desktop {
+                open_kanso_island_window(self.controller.clone(), cx);
+            }
+            self.status_toast = Some((true, "Kanso Island AKTIF".to_string()));
+        } else {
+            self.status_toast = Some((true, "Kanso Island DIMATIKAN".to_string()));
+        }
+    }
+
+    fn render_in_app_island_notch(&self, t: &ThemeTokens, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.controller.is_island_active() || self.controller.island_config().floating_desktop {
+            return None;
+        }
+        let snap = self.controller.island_snapshot_context();
+        let alerts = self.controller.health_alerts();
+        let timer = self.controller.island_timer();
+        let dot_col = if !alerts.is_empty() || snap.is_streaming {
+            t.danger
+        } else if snap.is_recording {
+            t.warn
+        } else {
+            t.ok
+        };
+        let summary = if let Some(first) = alerts.first() {
+            first.message.clone()
+        } else if timer.running {
+            format!(
+                "{} • {:02}:{:02}",
+                timer.label,
+                timer.remaining_secs / 60,
+                timer.remaining_secs % 60
+            )
+        } else {
+            format!(
+                "Kanso Island • {} • {} fps",
+                snap.active_scene_name, snap.fps
+            )
+        };
+
+        Some(
+            div()
+                .w_full()
+                .px_3()
+                .py_1()
+                .flex()
+                .justify_center()
+                .bg(t.bg_root)
+                .border_b(px(1.0))
+                .border_color(t.hairline)
+                .child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .bg(t.bg_card)
+                        .border(t.border_w)
+                        .border_color(if alerts.is_empty() { t.accent2 } else { t.danger })
+                        .rounded_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(dot_col))
+                        .child(ph_icon(icons::SPARKLE, 12.0, t.accent2))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(t.text)
+                                .child(summary),
+                        )
+                        .child(
+                            pill_button("inapp-isl-diag", t, "Diagnosa", false, t.accent)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let reply =
+                                        this.controller.island_ask_assistant("diagnosa", false);
+                                    this.status_toast = Some((true, reply.reply));
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("inapp-isl-float", t, "Floating", false, t.accent2)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let mut cfg = this.controller.island_config();
+                                    cfg.floating_desktop = true;
+                                    this.controller.set_island_config(cfg);
+                                    open_kanso_island_window(this.controller.clone(), cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("inapp-isl-panel", t, "Panel Island", false, t.accent)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.hub_open = true;
+                                    this.focus_mode = false;
+                                    this.active_dock_tab = SharedString::from("discover");
+                                    this.active_module_tab = Some("mod.kanso-island".to_string());
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            pill_button("inapp-isl-off", t, "OFF", true, t.danger)
+                                .px_2()
+                                .py_0p5()
+                                .text_size(px(10.0))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_kanso_island(cx);
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+        )
     }
 
     pub fn trigger_remux_async(&mut self, cx: &mut Context<Self>) {
@@ -774,6 +912,32 @@ impl KansoCastApp {
                             cx.notify();
                         })),
                     )
+                    .child({
+                        let island_on = self.controller.is_island_active();
+                        with_tooltip(
+                            pill_icon_button(
+                                "top-island-toggle",
+                                t,
+                                icons::SPARKLE,
+                                if narrow {
+                                    ""
+                                } else if island_on {
+                                    "Island ON"
+                                } else {
+                                    "Island"
+                                },
+                                island_on,
+                                t.accent2,
+                            ),
+                            "Kanso Island — Asisten Dynamic Notch (ON/OFF)",
+                            None,
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_kanso_island(cx);
+                            cx.notify();
+                        }))
+                    })
                     .child(status_led_pill(st_txt, st_col, led_active, t))
                     .child(
                         with_tooltip(
@@ -6300,6 +6464,7 @@ impl gpui::Render for KansoCastApp {
             .font_family(t.font_family.clone())
             .font_weight(t.base_weight)
             .child(self.render_top_bar(&t, vp_w, cx))
+            .when_some(self.render_in_app_island_notch(&t, cx), |el, bar| el.child(bar))
             .when(safe_mode, |el| {
                 el.child(
                     div()

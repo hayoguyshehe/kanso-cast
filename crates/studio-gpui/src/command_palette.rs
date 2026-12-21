@@ -46,6 +46,7 @@ pub enum PaletteAction {
     ToggleCanvasHandles,
     ToggleSnapGuides,
     OpenShortcutsModal,
+    ToggleKansoIsland,
 }
 
 #[derive(Debug, Clone)]
@@ -355,9 +356,20 @@ pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
         PaletteCommand {
             id: "tab-mod".into(),
             category: "Panel",
-            title: "Buka Katalog 17 Modul Zero-Bloat".into(),
+            title: "Buka Katalog 18 Modul Zero-Bloat".into(),
             shortcut: "",
             action: PaletteAction::OpenDockTab("discover"),
+        },
+        PaletteCommand {
+            id: "toggle-island".into(),
+            category: "Alat",
+            title: if app.controller.is_island_active() {
+                "Matikan Kanso Island Assistant (OFF)".into()
+            } else {
+                "Aktifkan Kanso Island Assistant (Dynamic Notch ON)".into()
+            },
+            shortcut: "",
+            action: PaletteAction::ToggleKansoIsland,
         },
         PaletteCommand {
             id: "tab-tpl-19".into(),
@@ -713,6 +725,9 @@ pub fn execute_action(
         }
         PaletteAction::OpenShortcutsModal => {
             app.shortcuts_open = true;
+        }
+        PaletteAction::ToggleKansoIsland => {
+            app.toggle_kanso_island(cx);
         }
     }
 }

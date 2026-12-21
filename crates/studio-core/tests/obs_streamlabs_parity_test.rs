@@ -16,6 +16,7 @@ use core_types::{
 use encoder_output::{build_ffmpeg_args_multi, find_ffprobe, remux_mkv_to_mp4, FfmpegRecorder};
 use kanso_modules::auto_switcher::SceneSwitchRule;
 use kanso_modules::browser_source::BrowserSourceConfig;
+use kanso_modules::IslandToolAction;
 use studio_core::controller::StudioController;
 use studio_core::hardening::import_studio_backup;
 use zip::write::SimpleFileOptions;
@@ -541,7 +542,7 @@ fn test_all_17_zero_bloat_modules_lifecycle() {
     let c = &guard.ctrl;
 
     let catalog = c.module_catalog();
-    assert_eq!(catalog.len(), 17, "must expose all 17 Zero-Bloat modules");
+    assert_eq!(catalog.len(), 18, "must expose all 18 Zero-Bloat modules");
 
     for desc in &catalog {
         if !c.is_module_installed(&desc.id) {
@@ -603,11 +604,89 @@ fn test_all_17_zero_bloat_modules_lifecycle() {
     let _ = c.clip_list_media();
 
     // Cleanly uninstall all test-installed modules and verify Zero-Bloat cleanup.
+    // Verify Kanso Island toggle + 0ms Co-Pilot lifecycle
+    c.set_island_enabled(true)
+        .expect("enabling Kanso Island succeeds");
+    assert!(c.is_island_active());
+    let island_diag = c.island_ask_assistant("diagnosa", false);
+    assert!(!island_diag.reply.is_empty());
+    c.set_island_enabled(false)
+        .expect("disabling Kanso Island succeeds");
+    assert!(!c.is_island_active());
+    c.set_island_enabled(true)
+        .expect("re-enabling Kanso Island succeeds");
+    assert!(c.is_island_active());
+
     for desc in &catalog {
         if !guard.orig.installed_modules.contains(&desc.id) {
             c.uninstall_module(&desc.id)
                 .unwrap_or_else(|e| panic!("uninstall {} failed: {e}", desc.id));
             assert!(!c.is_module_installed(&desc.id));
         }
+    }
+}
+
+#[test]
+fn test_kanso_island_on_off_notes_timer_and_copilot_actions() {
+    let (_lock, guard) = ControllerGuard::acquire();
+    let c = &guard.ctrl;
+
+    let _ = c.set_island_enabled(false);
+    assert!(!c.is_island_active());
+
+    c.set_island_enabled(true).expect("enable cleanly");
+    assert!(c.is_island_active());
+
+    let reply = c.island_ask_assistant("catat tes checklist island unik", false);
+    assert!(!reply.used_ai);
+    assert_eq!(reply.actions.len(), 1);
+    let msg = c
+        .island_execute_action(reply.actions[0].action.clone())
+        .expect("add note action succeeds");
+    assert!(msg.contains("Catatan"));
+    assert!(
+        c.island_notes()
+            .iter()
+            .any(|n| n.text.contains("tes checklist island unik"))
+    );
+
+    let timer_msg = c
+        .island_execute_action(IslandToolAction::StartTimer {
+            label: "BRB".to_string(),
+            minutes: 5,
+        })
+        .expect("timer starts");
+    assert!(timer_msg.contains("BRB"));
+    assert!(c.island_timer().running);
+    c.island_stop_timer();
+    assert!(!c.island_timer().running);
+
+    c.set_island_enabled(false).expect("turn off cleanly");
+    assert!(!c.is_island_active());
+
+    c.set_island_enabled(true).expect("re-enable cleanly");
+    assert!(c.is_island_active());
+    assert!(
+        c.island_notes()
+            .iter()
+            .any(|n| n.text.contains("tes checklist island unik"))
+    );
+
+    let added_ids: Vec<String> = c
+        .island_notes()
+        .into_iter()
+        .filter(|n| n.text.contains("tes checklist island unik"))
+        .map(|n| n.id)
+        .collect();
+    for id in added_ids {
+        c.island_delete_note(&id);
+    }
+    if !guard
+        .orig
+        .installed_modules
+        .iter()
+        .any(|id| id == "mod.kanso-island")
+    {
+        let _ = c.set_island_enabled(false);
     }
 }

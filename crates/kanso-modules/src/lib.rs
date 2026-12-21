@@ -5,6 +5,8 @@ pub mod browser_source;
 pub mod cast_device;
 pub mod clip_trimmer;
 pub mod guest_collab;
+pub mod island_assistant;
+pub mod kanso_island;
 pub mod live2d_vtuber;
 pub mod live_chat_pro;
 pub(crate) mod net_auth;
@@ -37,6 +39,14 @@ pub use clip_trimmer::{
 };
 pub use guest_collab::{
     probe_asio_drivers, AsioDriverInfo, GuestCollabService, GuestSlotStatus, MAX_GUEST_SLOTS,
+};
+pub use island_assistant::{
+    ask_island_assistant, build_copilot_prompt, parse_ai_copilot_json, parse_offline_intent,
+    IslandAssistantReply, IslandSuggestedAction, IslandToolAction, StudioContextSnapshot,
+};
+pub use kanso_island::{
+    apply_island_window_stealth, is_other_app_fullscreen, position_island_window_top_center,
+    IslandChatEntry, IslandConfig, IslandNoteItem, IslandService, IslandTimerState,
 };
 pub use live2d_vtuber::{
     parse_model3_json, probe_cubism_core_dll, CubismSdkProbeResult, Live2dHybridService,

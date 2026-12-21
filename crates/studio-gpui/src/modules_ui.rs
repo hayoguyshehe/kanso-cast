@@ -153,6 +153,7 @@ pub fn render_module_panel(
         "mod.virtual-camera" => render_virtual_camera(app, t),
         "mod.browser-source" => render_browser_source(app, t, cx),
         "mod.guest-collab" => render_guest_collab(app, t, cx),
+        "mod.kanso-island" => render_kanso_island(app, t, cx),
         _ => studio_card(t, Some(t.accent)).child(
             div()
                 .text_size(px(11.0))
@@ -1748,5 +1749,315 @@ fn render_guest_collab(
                     )),
             );
     }
+    card
+}
+
+fn render_kanso_island(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    cx: &mut Context<KansoCastApp>,
+) -> Div {
+    let active = app.controller.is_island_active();
+    let cfg = app.controller.island_config();
+    let hist = app.controller.island_history();
+
+    let mut card = studio_card(t, Some(t.accent2))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.text)
+                        .child("Asisten Dynamic Notch & AI Co-Pilot"),
+                )
+                .child(badge_chip(
+                    t,
+                    if active { "AKTIF" } else { "OFF" },
+                    if active { t.ok } else { t.muted },
+                    true,
+                )),
+        )
+        .child(
+            pill_icon_button(
+                "mod-isl-master",
+                t,
+                icons::SPARKLE,
+                if active {
+                    "Matikan Kanso Island (OFF)"
+                } else {
+                    "Aktifkan Kanso Island (ON)"
+                },
+                active,
+                if active { t.danger } else { t.ok },
+            )
+            .w_full()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_kanso_island(cx);
+                cx.notify();
+            })),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap_1()
+                .child(
+                    pill_button(
+                        "mod-isl-mode-float",
+                        t,
+                        "Floating Desktop Notch",
+                        cfg.floating_desktop,
+                        t.accent,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.floating_desktop = true;
+                        this.controller.set_island_config(next);
+                        if this.controller.is_island_active() {
+                            crate::island_window::open_kanso_island_window(
+                                this.controller.clone(),
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_button(
+                        "mod-isl-mode-inapp",
+                        t,
+                        "In-App Top Bar",
+                        !cfg.floating_desktop,
+                        t.accent2,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.floating_desktop = false;
+                        this.controller.set_island_config(next);
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1()
+                .child(
+                    pill_icon_button(
+                        "mod-isl-stealth",
+                        t,
+                        icons::SHIELD_CHECK,
+                        if cfg.stream_safe_stealth {
+                            "Anti-Capture: ON"
+                        } else {
+                            "Anti-Capture: OFF"
+                        },
+                        cfg.stream_safe_stealth,
+                        t.ok,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.stream_safe_stealth = !next.stream_safe_stealth;
+                        this.controller.set_island_config(next);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_button(
+                        "mod-isl-tuck",
+                        t,
+                        if cfg.auto_hide_fullscreen {
+                            "Auto-Tuck Game: ON"
+                        } else {
+                            "Auto-Tuck Game: OFF"
+                        },
+                        cfg.auto_hide_fullscreen,
+                        t.accent,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.auto_hide_fullscreen = !next.auto_hide_fullscreen;
+                        this.controller.set_island_config(next);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_icon_button(
+                        "mod-isl-proactive",
+                        t,
+                        icons::BELL,
+                        if cfg.proactive_alerts {
+                            "Alert Proaktif: ON"
+                        } else {
+                            "Alert Proaktif: OFF"
+                        },
+                        cfg.proactive_alerts,
+                        t.warn,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.proactive_alerts = !next.proactive_alerts;
+                        this.controller.set_island_config(next);
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    pill_button(
+                        "mod-isl-hydra",
+                        t,
+                        if cfg.hydration_interval_mins == 0 {
+                            "Pengingat Minum: OFF".to_string()
+                        } else {
+                            format!("Pengingat Minum: {}m", cfg.hydration_interval_mins)
+                        },
+                        cfg.hydration_interval_mins > 0,
+                        t.accent2,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let mut next = this.controller.island_config();
+                        next.hydration_interval_mins = match next.hydration_interval_mins {
+                            0 => 30,
+                            30 => 45,
+                            45 => 60,
+                            _ => 0,
+                        };
+                        this.controller.set_island_config(next);
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(render_text_input(
+            "mod-isl-inp",
+            "mod.island.ask",
+            "Ketik perintah (diagnosa, timer 5m, catat ...) / tanya AI...",
+            "",
+            false,
+            app,
+            t,
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap_1()
+                .child(
+                    pill_button("mod-isl-ask-local", t, "Jalankan 0ms", true, t.accent)
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let q = this.inputs.value("mod.island.ask", "");
+                            if q.trim().is_empty() {
+                                return;
+                            }
+                            this.inputs.set("mod.island.ask", "");
+                            let ctrl = this.controller.clone();
+                            cx.spawn(async move |this, cx| {
+                                let reply = cx
+                                    .background_executor()
+                                    .spawn(async move { ctrl.island_ask_assistant(&q, false) })
+                                    .await;
+                                let _ = this.update(cx, |app, cx| {
+                                    app.status_toast = Some((true, reply.reply));
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        })),
+                )
+                .child(
+                    pill_icon_button(
+                        "mod-isl-ask-ai",
+                        t,
+                        icons::SPARKLE,
+                        "Tanya BYOK AI",
+                        false,
+                        t.accent2,
+                    )
+                    .flex_1()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let q = this.inputs.value("mod.island.ask", "");
+                        if q.trim().is_empty() {
+                            return;
+                        }
+                        this.inputs.set("mod.island.ask", "");
+                        let ctrl = this.controller.clone();
+                        this.status_toast = Some((true, "Menghubungi AI Co-Pilot...".to_string()));
+                        cx.spawn(async move |this, cx| {
+                            let reply = cx
+                                .background_executor()
+                                .spawn(async move { ctrl.island_ask_assistant(&q, true) })
+                                .await;
+                            let _ = this.update(cx, |app, cx| {
+                                app.status_toast = Some((true, reply.reply));
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    })),
+                ),
+        );
+
+    if let Some(last) = hist.iter().rev().find(|e| e.role == "assistant") {
+        let mut resp = div()
+            .w_full()
+            .p_2()
+            .bg(t.recessed_bg)
+            .border(px(1.0))
+            .border_color(t.card_border)
+            .rounded(px(t.radius_btn))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_size(px(10.5))
+                    .text_color(t.text)
+                    .child(last.text.clone()),
+            );
+
+        if !last.actions.is_empty() {
+            let mut row = div().flex().flex_row().flex_wrap().gap_1();
+            for (i, act) in last.actions.iter().enumerate() {
+                let action = act.action.clone();
+                row = row.child(
+                    pill_button(
+                        SharedString::from(format!("mod-isl-act-{i}")),
+                        t,
+                        act.label.clone(),
+                        false,
+                        if act.requires_confirmation {
+                            t.warn
+                        } else {
+                            t.ok
+                        },
+                    )
+                    .px_2()
+                    .py_0p5()
+                    .text_size(px(10.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match this.controller.island_execute_action(action.clone()) {
+                            Ok(msg) => this.status_toast = Some((true, msg)),
+                            Err(err) => this.status_toast = Some((false, err.to_string())),
+                        }
+                        cx.notify();
+                    })),
+                );
+            }
+            resp = resp.child(row);
+        }
+        card = card.child(resp);
+    }
+
     card
 }

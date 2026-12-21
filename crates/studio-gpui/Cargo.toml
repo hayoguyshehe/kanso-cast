@@ -12,6 +12,7 @@ audio-engine = { path = "../audio-engine" }
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
 smallvec = "1"
 anyhow.workspace = true
 serde.workspace = true

@@ -132,7 +132,7 @@ fn software_fallback_compositor_x264_and_zero_bloat_modules_work_without_nvidia(
         std::env::temp_dir().join(format!("kanso_compat_mod_{}", uuid::Uuid::new_v4().simple()));
     let mgr = ModuleManager::open_at(mod_root.clone());
     let catalog = mgr.list_modules();
-    assert_eq!(catalog.len(), 17);
+    assert_eq!(catalog.len(), 18);
     assert!(catalog
         .iter()
         .all(|m| m.install_state == ModuleInstallState::NotInstalled && m.disk_bytes == 0));

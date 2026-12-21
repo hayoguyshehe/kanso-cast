@@ -4,6 +4,7 @@ pub mod command_palette;
 pub mod components;
 pub mod icons;
 pub mod input;
+pub mod island_window;
 pub mod layout;
 pub mod live_dock;
 pub mod modals;

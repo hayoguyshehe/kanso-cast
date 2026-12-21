@@ -317,7 +317,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
     total
 }
 
-/// Canonical catalog of all 17 Zero-Bloat On-Demand modules.
+/// Canonical catalog of all 18 Zero-Bloat On-Demand modules.
 pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
     vec![
         ModuleDescriptor {
@@ -526,6 +526,15 @@ pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
             disk_bytes: 0,
             runtime_assets: vec![],
         },
+        ModuleDescriptor {
+            id: "mod.kanso-island".to_string(),
+            name: "Kanso Island & AI Co-Pilot (Dynamic Notch)".to_string(),
+            category: ModuleCategory::CreatorAi,
+            summary: "Floating Stream-Safe Dynamic Island ala Nusa dengan AI Co-Pilot (Offline + BYOK), kontrol cepat, timer BRB, & catatan streamer. Bisa di-ON/OFF kapan saja.".to_string(),
+            install_state: ModuleInstallState::NotInstalled,
+            disk_bytes: 0,
+            runtime_assets: vec![],
+        },
     ]
 }
 
@@ -542,7 +551,7 @@ mod tests {
         let mut mgr = ModuleManager::open_at(root.clone());
 
         let initial = mgr.list_modules();
-        assert_eq!(initial.len(), 17);
+        assert_eq!(initial.len(), 18);
         assert!(initial
             .iter()
             .all(|m| m.install_state == ModuleInstallState::NotInstalled && m.disk_bytes == 0));
