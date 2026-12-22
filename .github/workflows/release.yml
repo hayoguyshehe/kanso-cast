@@ -13,13 +13,13 @@ jobs:
     outputs:
       unsigned_artifact_id: ${{ steps.upload_unsigned.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo Dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/
@@ -30,7 +30,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Cache Windows FFmpeg 9.1 Essentials Runtime
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/kansocast/ffmpeg-9.1-win64-essentials
           key: win64-ffmpeg-9.1-essentials-b9bbbb3a
@@ -56,7 +56,7 @@ jobs:
 
       - name: Upload Release Artifacts
         id: upload_unsigned
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kansocast-win64
           path: |
@@ -82,7 +82,7 @@ jobs:
           output-artifact-directory: dist/signed
 
       - name: Upload Signed Windows Release Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kansocast-win64-signed
           path: dist/signed/*
@@ -91,7 +91,7 @@ jobs:
     name: Build & Package macOS Apple Silicon (.app + .dmg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
@@ -100,7 +100,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Cache Static arm64 FFmpeg Runtime
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/kansocast/ffmpeg-9.1-arm64
           key: macos-arm64-ffmpeg-9.1-1795207104
@@ -134,7 +134,7 @@ jobs:
         run: bash scripts/package-macos.sh
 
       - name: Upload macOS Apple Silicon Release Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kansocast-macos-arm64
           path: |
