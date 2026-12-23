@@ -6,6 +6,11 @@ on:
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: release-ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   windows-build-and-test:
@@ -89,7 +94,8 @@ jobs:
 
   macos-arm64-build-and-package:
     name: Build & Package macOS Apple Silicon (.app + .dmg)
-    runs-on: macos-latest
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
 

@@ -4,9 +4,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: macos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   macos-arm64-portability:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
       - name: Install Rust toolchain
