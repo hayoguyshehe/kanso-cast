@@ -104,6 +104,8 @@ jobs:
 
       - name: Cache Cargo Dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1-macos15
 
       - name: Cache Static arm64 FFmpeg Runtime
         uses: actions/cache@v6
