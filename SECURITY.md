@@ -2,14 +2,16 @@
 
 ## Protections Built Into KansoCast (v2.3+)
 
-1. **Secrets Encrypted at Rest (Windows DPAPI)**
-   - Streaming keys stored inside `%APPDATA%\KansoCast\profile.json` and named profiles are encrypted with Windows DPAPI (`CryptProtectData` with `CRYPTPROTECT_UI_FORBIDDEN`) under prefix `dpapi:v1:`.
+1. **Secrets Encrypted at Rest (Windows DPAPI & macOS Keychain)**
+   - On Windows, streaming keys stored inside `%APPDATA%\KansoCast\profile.json` and named profiles are encrypted with Windows DPAPI (`CryptProtectData` with `CRYPTPROTECT_UI_FORBIDDEN`) under prefix `dpapi:v1:`.
+   - On macOS, streaming keys are stored in the native **macOS Keychain** (`security-framework`) rather than plaintext profile files.
    - Exporting `.kansobackup` preset archives or diagnostic `.zip` bundles automatically strips all stream keys, scrubs sensitive URL query parameters (`key`, `api_key`, `token`, `passphrase`, `streamid`), and skips `.key`/`.pem`/`.pfx`/`.p12`/`secrets.json`/`credentials.json`.
 
-2. **Authenticated Companion LAN Endpoints**
-   - **Extended Stream Deck** (`stream_deck`) and **Wireless Cast Device** (`cast_device`) generate per-session 16-character random pairing tokens (`?token=...` or `X-Kanso-Token` / `Bearer` headers), automatically embedded into QR pairing URLs. Unauthenticated HTTP/WebSocket requests receive `401 Unauthorized`.
+2. **Authenticated Companion Endpoints, Stealth & Audio Isolation**
+   - **Extended Stream Deck** (`stream_deck`) and **Mobile Webcam & Cast Device** (`cast_device`, covering both LAN QR and wired USB `adb reverse` on `127.0.0.1`) generate per-session 16-character random pairing tokens (`?token=...` or `X-Kanso-Token` / `Bearer` headers), automatically embedded into QR and USB pairing URLs. Unauthenticated HTTP/WebSocket requests receive `401 Unauthorized`.
    - **Multi-Guest Collab** (`guest_collab`) validates a 12-character room token (`room=...`) on both HTTP invite pages and WebSocket uploads.
    - **Zero-Driver MJPEG Virtual Camera** (`virtual_camera`) binds strictly to loopback (`127.0.0.1`) so LAN peers cannot read desktop capture frames.
+   - **Kanso Island Stream-Safe Stealth & Local Mic Loopback Isolation:** When stealth mode is enabled, the floating Kanso Island window sets OS display-capture exclusion (`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on Windows, `NSWindowSharingNone` on macOS) so overlays stay hidden from viewers; the beginner **4-second Mic Loopback Test** plays strictly to the local monitor output and never leaks into broadcast/recording tracks (`tracks[0..6]`).
 
 3. **Process & Log Redaction**
    - `encoder-output` (`redact_sensitive_urls`) sanitizes FFmpeg stderr output before logging or surfacing error banners so RTMP/RTMPS keys and SRT passphrases do not leak into support screenshots or logs.

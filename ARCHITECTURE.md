@@ -1,35 +1,36 @@
-# KansoCast Architecture & Roadmap (100% Pure Rust)
+# KansoCast Architecture & Workspace Overview (100% Pure Rust)
 
-**KansoCast** is a Windows-first, **100% Pure Rust** broadcast and recording studio built with **`eframe` + `egui` + `wgpu`** (DirectX 12 / Vulkan)—zero Node.js, zero `npm`, and zero WebView overhead. It combines OBS Studio's stability and low overhead with Streamlabs-style creator ergonomics, **Selective Recording**, and a **hot-reloadable, crash-isolated plugin architecture** so features can be attached, removed, or authored by users without recompiling the studio.
+**KansoCast** is a **100% Pure Rust** live streaming and screen recording studio built on **GPUI + wgpu** (DX12/Vulkan on Windows x64, Metal on macOS Apple Silicon) with zero Electron, zero Chromium shell, and zero telemetry. It combines OBS-style multi-layer scene compositing, simultaneous **16:9 Landscape + 9:16 Portrait** canvases, **18 zero-bloat opt-in creator modules**, and sandboxed **Rhai + WebAssembly (`.kansoplugin`)** extensibility.
 
 ## Core Design Principles
 
-1. **100% Pure Rust Native Desktop & GPU Pipeline:**
-   - **Capture (`capture-win`)** captures displays and windows via Windows Graphics Capture (WGC) on a free-threaded pool into `LatestFrameSlot`.
-   - **Audio (`audio-engine`)** captures Desktop Audio (WASAPI Loopback) and Microphone via `cpal` on a dedicated thread, mixing at a drift-compensated 10 ms cadence (`48 kHz` stereo `f32le`) with automatic silence padding.
-   - **Compositor (`compositor-gpu`)** detects hardware GPUs via `wgpu`, handles `16:9` (`Contain`) and `9:16` (`Cover`) framing, rasterizes **Selective Recording** overlays directly onto recorded RGBA frames, and provides fast RGBA preview downscaling for direct GPU texture upload in `egui`.
-   - **Encoder (`encoder-output`)** auto-probes `h264_nvenc`, `hevc_nvenc`, `h264_amf`, `h264_qsv`, and `libx264`, driving FFmpeg via dual pipes (`pipe:0` for RGBA video, Windows Named Pipe `\\.\pipe\kanso_audio_<uuid>` for PCM audio).
-   - **Studio App (`studio-app`)** runs natively on `eframe 0.31` (`Renderer::Wgpu`), rendering live video straight into an `egui::TextureHandle` with zero JPEG/IPC roundtrips.
-2. **Modular, Hot-Reloadable Plugin Architecture (`plugin-runtime` + `plugins/`):**
-   - Every plugin lives in `plugins/<name>/` (`plugin.toml` + `main.rhai`) and executes inside a sandboxed **Rhai** runtime (`max_operations = 50_000`, bounded call depth & memory limits).
-   - **Lepas-Pasang & Crash-Isolated:** Users can toggle plugins on/off, route each plugin's **Selective Recording** visibility (`Both`, `StreamOnly`, `RecordOnly`), drop/delete plugin folders, hot-reload live without restarting, or scaffold new plugins right from the Plugin Dock. A broken or infinite-looping plugin fails gracefully into `PluginStatus::Error` without interrupting recordings or streams.
+1. **Zero-Lock Real-Time Media Pipeline (`mimalloc`, `arc-swap`, `ringbuf`, `spin_sleep`):**
+   - **Capture (`capture-win`)** captures displays and windows natively via **Windows Graphics Capture (WGC)** on Windows and **ScreenCaptureKit** on macOS Apple Silicon into wait-free `ArcSwapOption` slots (`LatestFrameSlot`).
+   - **Audio (`audio-engine`)** captures Desktop/System Audio (WASAPI Loopback & Per-App Process Loopback on Windows, ScreenCaptureKit Audio on macOS) + Microphone via `cpal`, using lock-free SPSC `ringbuf` queues, 10 ms `spin_sleep` pacing, **RNNoise** (`nnnoiseless`) + per-channel DSP, 6-track VOD routing, and zero-alloc local Mic Loopback testing.
+   - **Compositor (`compositor-gpu`)** uses `wgpu` shaders + AVX2/SSE4.1 SIMD (`fast_image_resize` + `yuv`) to render Dual `16:9` + `9:16` scenes, Chroma Key, Privacy Blur, Webcam Enhance, rounded corners, and Studio Mode morphs, with clean software fallback on headless/non-dGPU environments.
+   - **Encoder (`encoder-output`)** auto-probes `h264_nvenc`, `hevc_nvenc`, `h264_amf`, `h264_qsv`, `h264_videotoolbox`, `hevc_videotoolbox`, and `libx264` CPU fallback, driving bundled `ffmpeg` over dual pipes with `StreamSupervisor` adaptive Auto Bitrate + Auto Stream Size (ON/OFF).
+2. **Primary GPUI Studio UI & Modular Zero-Bloat Extensions:**
+   - **Primary UI (`studio-gpui` / `kansocast`):** Native 4-tier responsive GPUI interface (`Ultrawide`, `Standard`, `HalfScreen`, `Portrait`), multi-window popouts (`Live Feed`, `Program Projector`, floating `Kanso Island`), `Ctrl+K` Command Palette, and Pre-Flight/Starter Toolkit modals.
+   - **Legacy UI (`studio-app` / `kansocast-classic`):** Retained `eframe`/`egui` desktop frontend sharing `studio-core`.
+   - **Opt-In Modules (`kanso-modules`) & Plugins (`plugin-runtime`):** Modules stay unloaded (`0 bytes` RAM/GPU) until explicitly installed/enabled, while hot-reloading **Rhai** scripts and fuel-metered **`wasmi` WebAssembly** plugins run inside strict sandboxes with DPAPI/Keychain-isolated secrets.
 
-## Workspace Crates
+## 10-Crate Workspace Architecture
 
-| Crate | Responsibility |
-| :--- | :--- |
-| `core-types` | Shared state, Scene/Layer model, Selective Recording visibility, Plugin ABI (`OverlayCommand`, `PluginUiItem`, `PluginManifest`) |
-| `capture-win` | Windows Graphics Capture monitor/window enumeration and tightly-packed RGBA frame capture |
-| `audio-engine` | WASAPI Loopback + Microphone capture, metering, soft-clipped 48 kHz mixer |
-| `compositor-gpu` | `wgpu` GPU detection, canvas scaling, preview RGBA downscaling, Selective Recording overlay rasterization |
-| `encoder-output` | FFmpeg discovery, hardware encoder smoke tests, Auto-Optimizer, dual-pipe MKV/MP4 recorder |
-| `plugin-runtime` | Sandboxed Rhai engine, `PluginManager`, `plugins_state.json` persistence, hot-reload, starter plugin generator |
-| `studio-app` | Pure Rust `eframe`/`egui`/`wgpu` studio UI, native GPU preview, and real-time frame/audio orchestration |
+| Crate | Binary / Role | Responsibility |
+| :--- | :--- | :--- |
+| `core-types` | Lib | Shared state, Scene/Layer model, `StreamConfig` / `StreamOutputSize`, permissions, and Plugin ABI |
+| `capture-win` | Lib | Native WGC (Windows) & ScreenCaptureKit (macOS) display/window capture + webcam enumeration |
+| `audio-engine` | Lib | WASAPI / CoreAudio / SCK mixer, RNNoise + Gate/Comp/Limiter DSP, Auto-Ducking, 6-track matrix, local Mic Loopback |
+| `compositor-gpu` | Lib | `wgpu` dual-canvas shader compositor, SIMD `yuv` BT.709 NV12 conversion, `fast_image_resize` & software fallback |
+| `encoder-output` | Lib + `kanso_soak` | Hardware encoder probing, dual-pipe MKV/MP4 recorder, RAM Replay Buffer, `StreamSupervisor` (RTMP/RTMPS/SRT/WHIP + adaptive bitrate/size) |
+| `plugin-runtime` | Lib | Sandboxed Rhai + fuel-metered `wasmi` WASM engine, `.kansoplugin` SHA-256 verification, consent-gated HTTP/WS bridge |
+| `kanso-modules` | Lib | 18 opt-in creator modules (Kanso Island, Mobile Webcam Wired/Wireless, 19 Overlay Studios, PNGTuber, VRM, Live2D, Live Chat, Subtitles, Stream Deck, etc.) |
+| `studio-core` | Lib | `StudioController`, undo/redo scene integrity, DPAPI/Keychain secret encryption, crash/safe-mode guard, Pre-Flight & Starter Packs |
+| `studio-gpui` | `kansocast` (Primary) | Native **GPUI + wgpu** broadcast studio, multi-window popouts, Kanso Island window, WCAG theme engine, and Pre-Flight UI |
+| `studio-app` | `kansocast-classic` | Legacy `eframe`/`egui` desktop frontend kept as a lightweight fallback |
 
-## Roadmap
+## Platform Status
 
-- **Phase 1 (Current):** Pure Rust `eframe`/`wgpu` studio, WGC capture, WASAPI loopback + mic mixer, dual-pipe NVENC/HEVC/x264 recorder, Auto-Optimizer, Selective Recording, and sandboxed Rhai plugin architecture with 3 starter plugins (`stream-alerts`, `live-hud`, `multi-chat`).
-- **Phase 2:** Full `wgpu` compute/render-graph dual-canvas output (simultaneous `16:9` + `9:16` recording/streaming), GPU shader filters & chroma key.
-- **Phase 3:** WASAPI Per-App Process Loopback (isolated Game/Discord/Spotify tracks), built-in RNNoise & dynamics, Replay Buffer (Instant Clip), and Multi-RTMP / SRT / WHIP (WebRTC) output.
-- **Phase 4:** Live WebSocket plugin bridges for YouTube, Twitch, TikTok, Saweria, and Trakteer driving the `stream-alerts` and `multi-chat` plugins.
-- **Phase 5:** Direct D3D11/DX12-to-NVENC zero-copy surface encoding plus native `wasmtime` WASM plugin runtime alongside Rhai scripts.
+- **Windows 10/11 (`x64`):** Production Beta (`v2.3.x`) — WGC, WASAPI Process Loopback, NVENC/AMF/QSV/`x264`, DPAPI encryption, NSIS & portable ZIP packaging.
+- **macOS Apple Silicon (`arm64`):** Beta (`v2.3.x`) — ScreenCaptureKit, VideoToolbox, Metal `wgpu`, Keychain encryption, `.app` + `.dmg` packaging.
+- **Linux (`x64`):** Planned for **Phase 4** (PipeWire / XDG Desktop Portal + VAAPI/NVENC + secret-service keyring — tracked on [roadmap](https://github.com/hayoguyshehe/kanso-cast/issues/5)).

@@ -9,14 +9,18 @@ Real-world hardware and network testing is just as valuable as code PRs. We espe
 - **Webcams, capture cards & low-spec laptops** (CPU fallback `x264` behavior)
 - **Long live streams (2–12 hours)** on real home/mobile ISP connections
 
-Please open a structured report via **GitHub Issues** -> **Bug Report** and include your Windows version, GPU model, and whether hardware acceleration or software fallback was active. Never paste raw stream keys or API keys!
+Please open a structured report via our [**Hardware Test Report**](https://github.com/hayoguyshehe/kanso-cast/issues/new?template=hardware_test_report.yml) or **Bug Report** issue form and include your OS version, GPU model, and whether hardware acceleration or software fallback was active. Never paste raw stream keys or API keys!
 
-## 2. Building Locally (Windows 64-bit)
+Contributors looking for starter tasks can browse open [`good first issue`](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue) tickets.
+
+## 2. Building Locally
+
+### Windows 10/11 (x64)
 
 Prerequisites:
 - Rust stable toolchain (`rustup`)
 - MSVC Build Tools + Windows 10/11 SDK
-- `ffmpeg.exe` & `ffprobe.exe` on `PATH` (or set `$env:KANSO_FFMPEG_PATH`)
+- `ffmpeg.exe` on `PATH` (or set `$env:KANSO_FFMPEG_PATH`)
 
 Run the full workspace verification:
 ```powershell
@@ -27,6 +31,17 @@ cargo test --workspace -- --test-threads=1
 Launch KansoCast (GPUI native):
 ```powershell
 .\scripts\run-studio.ps1
+```
+
+### macOS Apple Silicon (`arm64`)
+
+Prerequisites:
+- Rust stable toolchain (`rustup`)
+- Xcode Command Line Tools (`macOS 13+`)
+
+```bash
+cargo test --workspace -- --test-threads=1
+bash scripts/package-macos.sh
 ```
 
 ## 3. Building Plugins (`.kansoplugin`)

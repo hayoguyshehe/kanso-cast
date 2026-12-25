@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased] (`v2.3.1` Performance & CI Polish)
+## [Unreleased] (`v2.3.1` Cross-Platform, Creator Features & CI Polish)
+
+### New Capabilities & Beginner Toolkit
+- **Cross-Platform macOS Apple Silicon (`arm64`):** Native ScreenCaptureKit display/window/system-audio capture, VideoToolbox hardware encoding (`h264_videotoolbox` / `hevc_videotoolbox`), Metal `wgpu` rendering, macOS Keychain secret storage, and `.app` + `.dmg` CI packaging with bundled static `ffmpeg`.
+- **Auto Bitrate & Auto Stream Size (Live ON/OFF):** Added independent ON/OFF switches (`MatchCanvas`, `1080p`, `720p`, `540p`, `480p`) adjustable live during an active broadcast without tearing down ingest targets, paired with anti-reconnect hysteresis (`>= 12` clean windows) to prevent RTMP reconnect loops.
+- **Mobile Phone as Webcam (Wired USB & Wireless Wi-Fi):** Added wired USB webcam support via `adb reverse` (`127.0.0.1` browser secure context) and Android 12+ `scrcpy --video-source=camera`, responsive mobile camera page (front/rear auto-mirror, live resolution/FPS switching), Wi-Fi QR & DroidCam/IP LAN pull, and 1-click PiP canvas layer insertion.
+- **Beginner Streamer Toolkit & 19 Free Broadcast Overlays:** Added 15-second Pre-Flight Check, zero-alloc local 4-second Mic Loopback Test (isolated from stream/record tracks), 1-click Auto-Balance Audio + Echo Risk detection, 1-click 5-Scene Starter Packs (`Ctrl+Z` undo-safe), Local Donation Alert Wizard + test simulator (Saweria, Trakteer, Sociabuzz, Bagibagi, StreamElements), Post-Session Recap -> 9:16 Clip Trimmer handoff, and 19 editable Broadcast Overlay Studios.
+- **Kanso Island Assistant (`mod.kanso-island`):** Added optional ON/OFF dynamic notch / in-app creator co-pilot with Stream-Safe stealth capture exclusion, quick health fixes, checklist notes, timer, and offline/BYOK chat assistant.
 
 ### Performance Optimizations
 - **Microsoft `mimalloc` Global Allocator (`purpleprotocol/mimalloc_rust`):** Reduces multi-threaded heap contention and RSS fragmentation across capture, GPU compositor, encoder, and GPUI threads.
@@ -9,8 +16,10 @@
 - **Lock-Free Real-Time Audio Queues (`agerasev/ringbuf`) & Sub-ms Pacing (`alexheretic/spin-sleep`):** Eliminated mutex locks and allocations inside WASAPI/CPAL audio capture and monitoring callbacks, and replaced coarse OS thread sleeps in the 60fps frame clock and 10ms audio mixer with sub-millisecond hybrid timing.
 - **Release Profile (`[profile.release]`):** Enabled `opt-level = 3`, ThinLTO (`lto = "thin"`), `codegen-units = 1`, and symbol stripping.
 
-### CI & Build Fixes
-- Untracked machine-local `.cargo/config.toml` from Git and added `/.cargo/config.toml` to `.gitignore` so GitHub Actions `windows-latest` runners resolve their native VS Build Tools linker cleanly.
+### UI/UX, Packaging & CI Fixes
+- Trimmed Windows/macOS distribution footprint (~78% smaller via Phosphor font subsetting, Essentials FFmpeg runtime without standalone `ffprobe`, and LZMA NSIS compression).
+- Audited UI/UX and icons: added `with_tooltip` coverage to all 40/40 icon-only buttons, responsive viewport clamping for Pre-Flight/Recap modals, overflow truncation in narrow `320px–336px` panels, and `undo()`/`redo()` active/preview scene revalidation.
+- Added `templates/broadcast-overlays/** linguist-vendored` to `.gitattributes`, upgraded GitHub Actions workflows to Node 24-native actions, stabilized macOS ARM64 runner CI, and untracked machine-local `.cargo/config.toml`.
 
 ## v2.3.0-beta.1 — First Public Beta Release (`KansoCast`)
 
