@@ -8,7 +8,9 @@ use gpui::{Context, Div, FontWeight, SharedString, Stateful, Window, div, prelud
 use studio_core::updater::UpdateStatus;
 
 use crate::app::KansoCastApp;
-use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, studio_card};
+use crate::components::{
+    badge_chip, cta_button, pill_button, pill_icon_button, studio_card, with_tooltip,
+};
 use crate::icons;
 use crate::input::render_text_input;
 use crate::layout::{ComputedGeometry, ResponsiveTier};
@@ -84,15 +86,20 @@ pub fn render_menu_popover(
                     })),
                 )
                 .child(
-                    pill_icon_button(
-                        SharedString::from(format!("prof-del-{idx}")),
+                    with_tooltip(
+                        pill_icon_button(
+                            SharedString::from(format!("prof-del-{idx}")),
+                            t,
+                            icons::TRASH,
+                            if del_armed { "Yakin?" } else { "" },
+                            del_armed,
+                            t.danger,
+                        )
+                        .px_1p5(),
+                        "Hapus profil ini",
+                        None,
                         t,
-                        icons::TRASH,
-                        if del_armed { "Yakin?" } else { "" },
-                        del_armed,
-                        t.danger,
                     )
-                    .px_1p5()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.arm_or_confirm(
                             ArmedAction::DeleteProfile(n_del.clone()),
@@ -423,6 +430,24 @@ pub fn render_menu_popover(
                         ),
                 )
                 .child(
+                    pill_icon_button(
+                        "menu-preflight",
+                        t,
+                        icons::CHECK_CIRCLE,
+                        "Cek Pra-Live & Pemula (15d)",
+                        false,
+                        t.ok,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.preflight_open = true;
+                        this.preflight_tab = 0;
+                        this.preflight_report = Some(this.controller.run_preflight_check(false));
+                        cx.notify();
+                    })),
+                )
+                .child(
                     div()
                         .flex()
                         .flex_row()
@@ -586,15 +611,20 @@ pub fn render_menu_popover(
                                     })),
                                 )
                                 .child(
-                                    pill_icon_button(
-                                        "menu-upd-recheck",
+                                    with_tooltip(
+                                        pill_icon_button(
+                                            "menu-upd-recheck",
+                                            t,
+                                            icons::ARROWS_CLOCKWISE,
+                                            "",
+                                            false,
+                                            t.accent2,
+                                        )
+                                        .px_1p5(),
+                                        "Cek ulang pembaruan aplikasi",
+                                        None,
                                         t,
-                                        icons::ARROWS_CLOCKWISE,
-                                        "",
-                                        false,
-                                        t.accent2,
                                     )
-                                    .px_1p5()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.controller.check_updates_async();
                                         cx.notify();
@@ -935,6 +965,35 @@ pub fn render_source_add_popover(
                 cx.notify();
             })),
         )
+        .child(
+            pill_icon_button(
+                "add-src-mobile-cam",
+                t,
+                icons::VIDEO_CAMERA,
+                "Webcam HP (USB / Wi-Fi)",
+                true,
+                t.accent,
+            )
+            .w_full()
+            .justify_start()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.source_menu_open = false;
+                match this.controller.add_mobile_webcam_layer(false) {
+                    Ok(id) => {
+                        this.selected_layer_id = Some(id);
+                        this.active_dock_tab = SharedString::from("discover");
+                        this.active_module_tab = Some("mod.cast-device".to_string());
+                        this.hub_open = true;
+                        this.workspace_mode = crate::live_dock::WorkspaceMode::Setup;
+                        this.focus_mode = false;
+                        this.status_toast =
+                            Some((true, "Webcam HP ditambahkan ke kanvas (PiP)".to_string()));
+                    }
+                    Err(err) => this.status_toast = Some((false, err.to_string())),
+                }
+                cx.notify();
+            })),
+        )
         .child(div().h(px(1.0)).w_full().my_0p5().bg(t.hairline));
     for (idx, (lbl, kind, tr)) in catalog.into_iter().enumerate() {
         let lbl_owned = lbl.to_string();
@@ -1138,12 +1197,17 @@ pub fn render_app_audio_popover(
                         .justify_between()
                         .child(badge_chip(t, "Per-App Loopback (WASAPI)", t.ok, true))
                         .child(
-                            pill_icon_button("aud-proc-refresh", t, icons::ARROWS_CLOCKWISE, "", false, t.ok)
-                                .px_1p5()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.controller.refresh_audio_processes();
-                                    cx.notify();
-                                })),
+                            with_tooltip(
+                                pill_icon_button("aud-proc-refresh", t, icons::ARROWS_CLOCKWISE, "", false, t.ok)
+                                    .px_1p5(),
+                                "Segarkan daftar aplikasi audio",
+                                None,
+                                t,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.controller.refresh_audio_processes();
+                                cx.notify();
+                            })),
                         ),
                 )
                 .child(list),
@@ -1381,6 +1445,45 @@ pub fn render_output_popover(
                         .gap_1()
                         .child(
                             pill_button(
+                                "out-pop-dynbit",
+                                t,
+                                if scfg.dynamic_bitrate { "Auto Bitrate: ON" } else { "Auto Bitrate: OFF" },
+                                scfg.dynamic_bitrate,
+                                t.accent,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.dynamic_bitrate = !next.dynamic_bitrate;
+                                this.apply_stream_config(next);
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            pill_button(
+                                "out-pop-autosize",
+                                t,
+                                if scfg.auto_stream_size { "Auto Size: ON" } else { "Auto Size: OFF" },
+                                scfg.auto_stream_size,
+                                t.accent2,
+                            )
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.auto_stream_size = !next.auto_stream_size;
+                                this.apply_stream_config(next);
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            pill_button(
                                 "out-pop-recon",
                                 t,
                                 "Auto-Reconnect",
@@ -1397,16 +1500,16 @@ pub fn render_output_popover(
                         )
                         .child(
                             pill_button(
-                                "out-pop-dynbit",
+                                "out-pop-size",
                                 t,
-                                "Dyn Bitrate",
-                                scfg.dynamic_bitrate,
+                                format!("Size: {}", scfg.stream_output_size.label()),
+                                scfg.stream_output_size != core_types::StreamOutputSize::MatchCanvas,
                                 t.accent,
                             )
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
-                                next.dynamic_bitrate = !next.dynamic_bitrate;
+                                next.stream_output_size = next.stream_output_size.cycle();
                                 this.apply_stream_config(next);
                                 cx.notify();
                             })),

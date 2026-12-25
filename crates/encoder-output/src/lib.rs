@@ -2,7 +2,11 @@ pub mod replay;
 pub mod streaming;
 
 pub use replay::ReplayBufferSession;
-pub use streaming::{build_tee_muxer_string, FfmpegStreamer, StreamSupervisor};
+pub use streaming::{
+    build_tee_muxer_string, compute_adaptive_stream_step, recommend_stream_profile_for_upload,
+    select_stream_size_for_bitrate, step_down_stream_size, step_up_stream_size, FfmpegStreamer,
+    StreamSupervisor,
+};
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

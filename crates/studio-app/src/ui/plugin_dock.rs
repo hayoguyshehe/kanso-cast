@@ -1247,7 +1247,10 @@ fn show_stream_panel(app: &mut KansoApp, ui: &mut egui::Ui) {
                             .checkbox(&mut s_cfg.auto_reconnect, "Auto-Reconnect on drop")
                             .changed();
                         s_changed |= ui
-                            .checkbox(&mut s_cfg.dynamic_bitrate, "Dynamic Bitrate on congestion")
+                            .checkbox(&mut s_cfg.dynamic_bitrate, "Auto Bitrate on congestion")
+                            .changed();
+                        s_changed |= ui
+                            .checkbox(&mut s_cfg.auto_stream_size, "Auto Stream Size (Resolution) on congestion")
                             .changed();
                     });
                 });

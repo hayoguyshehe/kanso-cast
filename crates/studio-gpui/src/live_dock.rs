@@ -835,16 +835,21 @@ fn render_activity_tab(
                 )
                 .child({
                     let clear_armed = app.is_armed(&ArmedAction::ClearActivityFeed);
-                    pill_icon_button(
-                        "act-clear",
+                    with_tooltip(
+                        pill_icon_button(
+                            "act-clear",
+                            t,
+                            icons::TRASH,
+                            if clear_armed { "Yakin?" } else { "" },
+                            clear_armed,
+                            t.danger,
+                        )
+                        .px_1p5()
+                        .py_1(),
+                        "Bersihkan riwayat aktivitas & marker",
+                        None,
                         t,
-                        icons::TRASH,
-                        if clear_armed { "Yakin?" } else { "" },
-                        clear_armed,
-                        t.danger,
                     )
-                    .px_1p5()
-                    .py_1()
                     .on_click(cx.listener(|this, _, _, cx| {
                         if this.arm_or_confirm(
                             ArmedAction::ClearActivityFeed,

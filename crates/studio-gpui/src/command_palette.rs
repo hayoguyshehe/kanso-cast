@@ -47,6 +47,10 @@ pub enum PaletteAction {
     ToggleSnapGuides,
     OpenShortcutsModal,
     ToggleKansoIsland,
+    OpenPreFlight,
+    ApplyAutoAudioBalance,
+    ToggleAutoStreamSize,
+    AddMobileWebcam,
 }
 
 #[derive(Debug, Clone)]
@@ -370,6 +374,34 @@ pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
             },
             shortcut: "",
             action: PaletteAction::ToggleKansoIsland,
+        },
+        PaletteCommand {
+            id: "beginner-preflight".into(),
+            category: "Pemula",
+            title: "Cek Pra-Live (15 Detik), Tes Mic & Paket 5 Adegan".into(),
+            shortcut: "",
+            action: PaletteAction::OpenPreFlight,
+        },
+        PaletteCommand {
+            id: "audio-auto-balance".into(),
+            category: "Audio",
+            title: "Auto-Balance Suara (Mic Jernih + Anti-Gema + Auto-Ducking)".into(),
+            shortcut: "",
+            action: PaletteAction::ApplyAutoAudioBalance,
+        },
+        PaletteCommand {
+            id: "stream-auto-size".into(),
+            category: "Live",
+            title: "Toggle Auto Size & Auto Bitrate Stream (ON / OFF)".into(),
+            shortcut: "",
+            action: PaletteAction::ToggleAutoStreamSize,
+        },
+        PaletteCommand {
+            id: "source-mobile-cam".into(),
+            category: "Sumber",
+            title: "Tambah Webcam HP ke Kanvas (Wired USB / Wireless Wi-Fi)".into(),
+            shortcut: "",
+            action: PaletteAction::AddMobileWebcam,
         },
         PaletteCommand {
             id: "tab-tpl-19".into(),
@@ -728,6 +760,37 @@ pub fn execute_action(
         }
         PaletteAction::ToggleKansoIsland => {
             app.toggle_kanso_island(cx);
+        }
+        PaletteAction::OpenPreFlight => {
+            app.preflight_open = true;
+            app.preflight_tab = 0;
+            app.preflight_report = Some(app.controller.run_preflight_check(false));
+        }
+        PaletteAction::ApplyAutoAudioBalance => {
+            let msg = app.controller.apply_beginner_audio_balance();
+            app.status_toast = Some((true, msg));
+        }
+        PaletteAction::ToggleAutoStreamSize => {
+            let mut next = app.controller.stream_config();
+            next.auto_stream_size = !next.auto_stream_size;
+            let state = if next.auto_stream_size { "ON" } else { "OFF (Manual)" };
+            app.apply_stream_config(next);
+            app.status_toast = Some((true, format!("Auto Size Stream: {state}")));
+        }
+        PaletteAction::AddMobileWebcam => {
+            match app.controller.add_mobile_webcam_layer(false) {
+                Ok(id) => {
+                    app.selected_layer_id = Some(id);
+                    app.active_dock_tab = gpui::SharedString::from("discover");
+                    app.active_module_tab = Some("mod.cast-device".to_string());
+                    app.hub_open = true;
+                    app.workspace_mode = crate::live_dock::WorkspaceMode::Setup;
+                    app.focus_mode = false;
+                    app.status_toast =
+                        Some((true, "Webcam HP ditambahkan ke kanvas (PiP)".to_string()));
+                }
+                Err(err) => app.status_toast = Some((false, err.to_string())),
+            }
         }
     }
 }

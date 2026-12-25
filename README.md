@@ -17,7 +17,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 
 ## What is KansoCast?
 
-**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **17 zero-bloat opt-in creator modules** (PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Wireless Phone Cast, Touch Stream Deck) that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
+**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **18 zero-bloat opt-in creator modules** (Kanso Island Assistant, PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Mobile Webcam Wired/Wireless & Cast, Touch Stream Deck), plus a 15-second beginner Pre-Flight Check and ON/OFF Auto Bitrate + Auto Stream Size that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
 
 ---
 
@@ -54,7 +54,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 | **UI & Compositor Stack** | **100% Pure Rust (`GPUI` + `wgpu`)** | C++ / Qt | Electron / Chromium + libobs |
 | **License & Pricing** | **100% Free & Open Source (`MIT`)** — zero paywalls | **100% Free & Open Source (`GPLv2`)** | Freemium (*Ultra* paid subscription for key features) |
 | **Dual 16:9 + 9:16 Output** | **Built-in** simultaneous Landscape + Portrait canvas | Requires third-party plugin (Aitum Vertical, etc.) | Built-in Dual Output (higher tiers / subscriptions) |
-| **Creator Tools (VTuber, Chat, Stream Deck, Overlays)** | **17 Zero-Bloat Opt-In Modules** (zero footprint until enabled) | Via external apps & community plugins | Heavily bundled (cloud-connected) |
+| **Creator Tools (VTuber, Chat, Stream Deck, Overlays)** | **18 Zero-Bloat Opt-In Modules** (zero footprint until enabled) | Via external apps & community plugins | Heavily bundled (cloud-connected) |
 | **Telemetry & Account Login** | **Zero telemetry, zero ads, no account login** | Zero telemetry, no account required | Account sign-in & cloud services |
 | **Stream Key Storage Security** | **Encrypted at rest via Windows DPAPI / macOS Keychain** | Plaintext JSON in local profile files | Cloud-synced / account-backed |
 | **Plugin Extensibility** | Hot-reloading **Rhai** scripts + fuel-metered **WASM** (`.kansoplugin`) | Native C/C++ DLLs, Lua, Python | Limited app store ecosystem |
@@ -79,7 +79,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 - **4-Tier Responsive GPUI Layout + Multi-Monitor Popouts:**
   - Adapts automatically across **Ultrawide (21:9)**, **Standard (16:9 / 16:10)**, **Half-Screen 50% Windows Snap (`960×1040` / `760×580` min)**, and **Vertical Portrait (`1080×1920`)** with persistent splitter sizing (`layout_v2.json`).
   - Direct canvas layer drag/resize with magnetic alignment snap guides (`0% / 33.3% / 50% / 66.7% / 100%`), 2-click armed destructive safety guards, `Ctrl+K` Command Palette, native shortcuts modal (`?` / `F1`), and detached **Live Feed** + **Program Projector** popout windows.
-- **17 Zero-Bloat Opt-In Modules & Sandboxed Plugins:**
+- **18 Zero-Bloat Opt-In Modules, Beginner Pre-Flight & Sandboxed Plugins:**
   - Features install and run **only when you use them**: PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), Wireless/USB Phone Cast, Extended Touch Stream Deck (browser QR + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and **19 Free Editable Broadcast Overlay Studios** (Horor, Anti-Mainstream, Hero & Awal — editable both in HTML Studios and natively in-app).
   - Extensible via hot-reloading **Rhai** scripts and fuel-metered **WebAssembly (`.kansoplugin`)** plugins — see [PLUGIN_SDK.md](PLUGIN_SDK.md).
 - **Security-First Design ([SECURITY.md](SECURITY.md) & [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)):**
@@ -102,7 +102,7 @@ Yes. KansoCast is licensed under the permissive **MIT License** ([LICENSE](LICEN
 <details>
 <summary><strong>2. How is KansoCast different from OBS Studio and Streamlabs Desktop?</strong></summary>
 
-Unlike Streamlabs Desktop (which bundles Chromium/Electron and puts features like multistream behind paid tiers), KansoCast runs natively in **Pure Rust (`GPUI` + `wgpu`)** with zero telemetry and zero account login. Unlike vanilla OBS Studio (where vertical output, chat overlay, or VTuber/Stream Deck tools require stacking separate third-party plugins and external programs), KansoCast includes **17 optional modules** that stay completely unloaded (`0 bytes` used) unless you turn them on.
+Unlike Streamlabs Desktop (which bundles Chromium/Electron and puts features like multistream behind paid tiers), KansoCast runs natively in **Pure Rust (`GPUI` + `wgpu`)** with zero telemetry and zero account login. Unlike vanilla OBS Studio (where vertical output, chat overlay, or VTuber/Stream Deck tools require stacking separate third-party plugins and external programs), KansoCast includes **18 optional modules** (plus **Auto Bitrate + Auto Stream Size ON/OFF**, **Wired USB & Wireless Wi-Fi Mobile Webcam**, and **15-Second Pre-Flight Check with Local Mic Loopback**) that stay completely unloaded (`0 bytes` used) unless you turn them on.
 
 </details>
 
@@ -121,7 +121,7 @@ Early `v2.3.0-beta.1` binaries are unsigned while our open-source code signing a
 </details>
 
 <details>
-<summary><strong>5. Will the 17 creator modules (VRM 3D, Live Chat, Subtitles, Stream Deck) slow down my PC if I only want basic recording?</strong></summary>
+<summary><strong>5. Will the 18 creator modules (VRM 3D, Live Chat, Subtitles, Stream Deck) slow down my PC if I only want basic recording?</strong></summary>
 
 No. KansoCast follows a strict **Zero-Bloat Opt-In** architecture (`ModuleManager`): unused modules do not download runtimes, allocate GPU/RAM buffers, or spawn background servers until you explicitly click **Install / Enable** inside the Modular Add-ons panel.
 

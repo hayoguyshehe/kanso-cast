@@ -183,6 +183,8 @@ pub fn pill_button(
     };
     div()
         .id(id)
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_row()
         .items_center()
@@ -199,7 +201,7 @@ pub fn pill_button(
         .text_size(px(11.5))
         .text_color(fg)
         .hover(|s| s.bg(if active { bg } else { ThemeTokens::tint(accent, 0.14) }))
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 pub fn pill_icon_button(
@@ -229,6 +231,8 @@ pub fn pill_icon_button(
     };
     div()
         .id(id)
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_row()
         .items_center()
@@ -246,7 +250,9 @@ pub fn pill_icon_button(
         .text_color(fg)
         .hover(|s| s.bg(if active { bg } else { ThemeTokens::tint(accent, 0.14) }))
         .child(ph_icon(icon, 13.0, fg))
-        .when(has_label, |el| el.child(label))
+        .when(has_label, |el| {
+            el.child(div().min_w_0().truncate().child(label))
+        })
 }
 
 pub fn cta_button(
@@ -259,6 +265,8 @@ pub fn cta_button(
     let label: SharedString = label.into();
     div()
         .id(id)
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_row()
         .items_center()
@@ -276,7 +284,7 @@ pub fn cta_button(
         .text_color(t.on_accent)
         .hover(|s| s.opacity(0.90))
         .child(ph_icon(icon, 14.0, t.on_accent))
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 pub fn badge_chip(
@@ -302,6 +310,8 @@ pub fn badge_chip(
         )
     };
     div()
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .flex_row()
         .items_center()
@@ -314,7 +324,7 @@ pub fn badge_chip(
         .font_weight(FontWeight::BOLD)
         .text_size(px(10.5))
         .text_color(fg)
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
 }
 
 /// Maintains exact target aspect ratio inside a rectangular container without stretching or collapsing.

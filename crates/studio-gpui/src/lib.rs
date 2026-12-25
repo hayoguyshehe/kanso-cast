@@ -1,4 +1,5 @@
 pub mod app;
+pub mod beginner_tools;
 pub mod canvas_overlay;
 pub mod command_palette;
 pub mod components;

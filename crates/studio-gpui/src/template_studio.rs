@@ -571,7 +571,7 @@ pub fn render_template_gallery_modal(
                 };
 
                 let primary_lbl = if active_mode.is_some() {
-                    "Aktif ✓"
+                    "Aktif"
                 } else if tpl.is_builtin {
                     "Pasang"
                 } else {
@@ -843,14 +843,19 @@ pub fn render_template_gallery_modal(
                             })),
                         )
                         .child(
-                            pill_icon_button("gal-close-x", t, icons::X, "", false, t.muted)
-                                .px_1p5()
-                                .py_1()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.template_gallery_open = false;
-                                    this.overlay_dup_prompt_open = false;
-                                    cx.notify();
-                                })),
+                            with_tooltip(
+                                pill_icon_button("gal-close-x", t, icons::X, "", false, t.muted)
+                                    .px_1p5()
+                                    .py_1(),
+                                "Tutup galeri template",
+                                Some("Esc"),
+                                t,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.template_gallery_open = false;
+                                this.overlay_dup_prompt_open = false;
+                                cx.notify();
+                            })),
                         ),
                 ),
         )
@@ -1483,13 +1488,18 @@ fn render_dock_tab_galeri(
                 )))
                 .when(!search_q.is_empty(), |row| {
                     row.child(
-                        pill_icon_button("ovl-dock-sclear", t, icons::X, "", false, t.muted)
-                            .px_1p5()
-                            .py_1()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.inputs.clear_key("ovl.search");
-                                cx.notify();
-                            })),
+                        with_tooltip(
+                            pill_icon_button("ovl-dock-sclear", t, icons::X, "", false, t.muted)
+                                .px_1p5()
+                                .py_1(),
+                            "Hapus pencarian template",
+                            None,
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.inputs.clear_key("ovl.search");
+                            cx.notify();
+                        })),
                     )
                 }),
         )
@@ -2518,17 +2528,22 @@ fn render_dock_tab_edit_aktif(
                         })),
                     )
                     .child(
-                        pill_icon_button(
-                            "ovl-w-del",
+                        with_tooltip(
+                            pill_icon_button(
+                                "ovl-w-del",
+                                t,
+                                icons::TRASH,
+                                if is_w_del_armed { "Konfirmasi?" } else { "" },
+                                is_w_del_armed,
+                                t.danger,
+                            )
+                            .px_2()
+                            .py_0p5()
+                            .text_size(px(10.0)),
+                            "Hapus widget overlay ini",
+                            None,
                             t,
-                            icons::TRASH,
-                            if is_w_del_armed { "Konfirmasi?" } else { "" },
-                            is_w_del_armed,
-                            t.danger,
                         )
-                        .px_2()
-                        .py_0p5()
-                        .text_size(px(10.0))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.arm_or_confirm(
                                 ArmedAction::DeleteOverlayWidget(p_del.id.clone(), w_idx),
@@ -2807,17 +2822,22 @@ fn render_dock_tab_kelola_ai(
                         })),
                     )
                     .child(
-                        pill_icon_button(
-                            SharedString::from(format!("my-html-del-{ci}")),
+                        with_tooltip(
+                            pill_icon_button(
+                                SharedString::from(format!("my-html-del-{ci}")),
+                                t,
+                                icons::TRASH,
+                                if is_armed { "Konfirmasi?" } else { "" },
+                                is_armed,
+                                t.danger,
+                            )
+                            .px_1p5()
+                            .py_0p5()
+                            .text_size(px(9.5)),
+                            "Hapus salinan HTML kustom ini",
+                            None,
                             t,
-                            icons::TRASH,
-                            if is_armed { "Konfirmasi?" } else { "" },
-                            is_armed,
-                            t.danger,
                         )
-                        .px_1p5()
-                        .py_0p5()
-                        .text_size(px(9.5))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.arm_or_confirm(
                                 ArmedAction::DeleteHtmlTemplate(f_del.clone()),
@@ -2886,17 +2906,22 @@ fn render_dock_tab_kelola_ai(
                         })),
                     )
                     .child(
-                        pill_icon_button(
-                            SharedString::from(format!("my-pack-del-{pi}")),
+                        with_tooltip(
+                            pill_icon_button(
+                                SharedString::from(format!("my-pack-del-{pi}")),
+                                t,
+                                icons::TRASH,
+                                if is_armed { "Konfirmasi?" } else { "" },
+                                is_armed,
+                                t.danger,
+                            )
+                            .px_1p5()
+                            .py_0p5()
+                            .text_size(px(9.5)),
+                            "Hapus pack overlay kustom ini",
+                            None,
                             t,
-                            icons::TRASH,
-                            if is_armed { "Konfirmasi?" } else { "" },
-                            is_armed,
-                            t.danger,
                         )
-                        .px_1p5()
-                        .py_0p5()
-                        .text_size(px(9.5))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.arm_or_confirm(
                                 ArmedAction::DeleteOverlayPack(pid_del.clone()),

@@ -113,12 +113,109 @@ impl ChannelBuffer {
     }
 }
 
+#[derive(Default)]
+struct MicLoopbackState {
+    recording_remaining_frames: usize,
+    total_frames: usize,
+    captured_stereo: Vec<f32>,
+    playback_cursor: usize,
+    playing_back: bool,
+    peak_db: f32,
+}
+
+impl MicLoopbackState {
+    fn start(&mut self, duration_secs: u32) {
+        let secs = duration_secs.clamp(2, 6) as usize;
+        let frames = secs * (TARGET_SAMPLE_RATE as usize);
+        self.recording_remaining_frames = frames;
+        self.total_frames = frames;
+        self.captured_stereo.clear();
+        self.captured_stereo.reserve(frames * TARGET_CHANNELS);
+        self.playback_cursor = 0;
+        self.playing_back = false;
+        self.peak_db = DB_FLOOR;
+    }
+
+    fn stop(&mut self) {
+        self.recording_remaining_frames = 0;
+        self.playing_back = false;
+        self.playback_cursor = 0;
+        self.captured_stereo.clear();
+    }
+
+    fn wants_monitor_warmup(&self) -> bool {
+        self.playing_back
+            || (self.recording_remaining_frames > 0
+                && self.recording_remaining_frames <= 15 * CHUNK_FRAMES)
+    }
+
+    fn abort_no_mic(&mut self) {
+        self.stop();
+    }
+
+    fn record_chunk(&mut self, stereo_samples: &[f32]) {
+        if self.recording_remaining_frames == 0 {
+            return;
+        }
+        let max_samples = self.recording_remaining_frames * TARGET_CHANNELS;
+        let take = stereo_samples.len().min(max_samples);
+        self.captured_stereo.extend_from_slice(&stereo_samples[..take]);
+        let mut peak = 0.0f32;
+        for &s in &stereo_samples[..take] {
+            peak = peak.max(s.abs());
+        }
+        let chunk_db = linear_to_db(peak);
+        if chunk_db > self.peak_db {
+            self.peak_db = chunk_db;
+        }
+        let consumed_frames = take / TARGET_CHANNELS;
+        self.recording_remaining_frames = self.recording_remaining_frames.saturating_sub(consumed_frames);
+        if self.recording_remaining_frames == 0 && !self.captured_stereo.is_empty() {
+            self.playing_back = true;
+            self.playback_cursor = 0;
+        }
+    }
+
+    fn pop_playback_into(&mut self, monitor_mix: &mut [f32]) -> bool {
+        if !self.playing_back {
+            return false;
+        }
+        let avail = self.captured_stereo.len().saturating_sub(self.playback_cursor);
+        let take = avail.min(monitor_mix.len());
+        for (i, dst) in monitor_mix.iter_mut().take(take).enumerate() {
+            *dst += self.captured_stereo[self.playback_cursor + i];
+        }
+        self.playback_cursor += take;
+        if self.playback_cursor >= self.captured_stereo.len() {
+            self.playing_back = false;
+            self.playback_cursor = 0;
+            self.captured_stereo.clear();
+        }
+        true
+    }
+
+    fn status(&self) -> (bool, bool, f32, f32) {
+        if self.recording_remaining_frames > 0 && self.total_frames > 0 {
+            let done = self.total_frames.saturating_sub(self.recording_remaining_frames);
+            return (true, false, done as f32 / self.total_frames as f32, self.peak_db);
+        }
+        if self.playing_back && !self.captured_stereo.is_empty() {
+            let frac = (self.playback_cursor as f32 / self.captured_stereo.len() as f32).clamp(0.0, 1.0);
+            return (false, true, frac, self.peak_db);
+        }
+        (false, false, 0.0, self.peak_db)
+    }
+}
+
 pub(crate) struct AudioShared {
     pub(crate) channels: Mutex<Vec<ChannelBuffer>>,
     track_sinks: Mutex<Vec<TrackSink>>,
     subtitle_tap: Mutex<Option<SyncSender<Vec<f32>>>>,
     sfx_tones: Mutex<Vec<ActiveSfxTone>>,
     pcm_clips: Mutex<Vec<ActivePcmClip>>,
+    mic_loopback: Mutex<MicLoopbackState>,
+    mic_loopback_recording: AtomicBool,
+    mic_loopback_playing: AtomicBool,
     master_bus: Mutex<MasterBusConfig>,
     master_lufs_x100: AtomicI32,
     mic_pre_mute_peak_x100: AtomicI32,
@@ -153,6 +250,9 @@ impl AudioEngine {
             subtitle_tap: Mutex::new(None),
             sfx_tones: Mutex::new(Vec::new()),
             pcm_clips: Mutex::new(Vec::new()),
+            mic_loopback: Mutex::new(MicLoopbackState::default()),
+            mic_loopback_recording: AtomicBool::new(false),
+            mic_loopback_playing: AtomicBool::new(false),
             master_bus: Mutex::new(MasterBusConfig::default()),
             master_lufs_x100: AtomicI32::new(-6000),
             mic_pre_mute_peak_x100: AtomicI32::new(-6000),
@@ -279,6 +379,31 @@ impl AudioEngine {
             .store(ptt_configured, Ordering::Relaxed);
         self.shared.ptt_held.store(ptt_held, Ordering::Relaxed);
         self.shared.ptm_held.store(ptm_held, Ordering::Relaxed);
+    }
+
+    /// Starts a local-only N-second processed microphone loopback test (never leaks to live stream tracks).
+    pub fn start_mic_loopback_test(&self, duration_secs: u32) {
+        self.shared.mic_loopback.lock().start(duration_secs);
+        self.shared.mic_loopback_playing.store(false, Ordering::Relaxed);
+        self.shared.mic_loopback_recording.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stop_mic_loopback_test(&self) {
+        self.shared.mic_loopback.lock().stop();
+        self.shared.mic_loopback_recording.store(false, Ordering::Relaxed);
+        self.shared.mic_loopback_playing.store(false, Ordering::Relaxed);
+    }
+
+    /// Returns `(is_recording, is_playing, progress_0_to_1, measured_peak_db)`.
+    pub fn mic_loopback_status(&self) -> (bool, bool, f32, f32) {
+        self.shared.mic_loopback.lock().status()
+    }
+
+    /// Detects beginner echo feedback risk (Mic channel monitor enabled directly to desktop speaker output).
+    pub fn has_echo_risk(&self) -> bool {
+        self.shared.channels.lock().iter().any(|c| {
+            matches!(c.source_kind, AudioSourceKind::Microphone) && c.dsp_cfg.monitor_enabled
+        })
     }
 
     /// Synthesizes a clean chime/alert SFX tone directly into Track 0 + Monitor Output (used by Creator Alert plugins).
@@ -513,7 +638,10 @@ fn run_monitor_thread(shared: Arc<AudioShared>) {
     let mut active_stream: Option<Stream> = None;
 
     while !shared.stop.load(Ordering::Relaxed) {
-        let want_monitor = shared.monitor_requested.load(Ordering::Relaxed);
+        let loopback_want_out = shared.mic_loopback_playing.load(Ordering::Relaxed)
+            || (shared.mic_loopback_recording.load(Ordering::Relaxed)
+                && shared.mic_loopback.lock().wants_monitor_warmup());
+        let want_monitor = shared.monitor_requested.load(Ordering::Relaxed) || loopback_want_out;
         if want_monitor && active_stream.is_none() {
             if let Some(device) = host.default_output_device() {
                 if let Ok(supported) = device.default_output_config() {
@@ -672,9 +800,13 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
         let ptt_configured = shared.ptt_configured.load(Ordering::Relaxed);
         let ptt_held = shared.ptt_held.load(Ordering::Relaxed);
         let ptm_held = shared.ptm_held.load(Ordering::Relaxed);
-        let any_monitor = shared.monitor_requested.load(Ordering::Relaxed);
+        let loopback_rec = shared.mic_loopback_recording.load(Ordering::Relaxed);
+        let mut any_monitor = shared.monitor_requested.load(Ordering::Relaxed)
+            || shared.mic_loopback_playing.load(Ordering::Relaxed);
         let privacy_muted = shared.privacy_mute.load(Ordering::Relaxed);
         let mut pre_mute_mic_peak = 0.0f32;
+        let mut loopback_buf = [0.0f32; CHUNK_SAMPLES];
+        let mut has_loopback_cap = false;
 
         {
             let mut channels = shared.channels.lock();
@@ -729,6 +861,12 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
                     }
                     if raw_peak > pre_mute_mic_peak {
                         pre_mute_mic_peak = raw_peak;
+                    }
+                    if loopback_rec && !has_loopback_cap {
+                        for (dst, &s) in loopback_buf.iter_mut().zip(ch_chunk.iter()) {
+                            *dst = s * ch.volume;
+                        }
+                        has_loopback_cap = true;
                     }
                 }
 
@@ -796,6 +934,27 @@ fn run_mixer_thread(shared: Arc<AudioShared>) {
                 if let Some(ref tap) = *shared.subtitle_tap.lock() {
                     let _ = tap.try_send(mono_16k);
                 }
+            }
+        }
+
+        if loopback_rec || shared.mic_loopback_playing.load(Ordering::Relaxed) {
+            let mut lb = shared.mic_loopback.lock();
+            if loopback_rec {
+                if has_loopback_cap {
+                    lb.record_chunk(&loopback_buf);
+                } else {
+                    lb.abort_no_mic();
+                }
+            }
+            let lb_played = lb.pop_playback_into(&mut monitor_mix);
+            shared
+                .mic_loopback_recording
+                .store(lb.recording_remaining_frames > 0, Ordering::Relaxed);
+            shared
+                .mic_loopback_playing
+                .store(lb.playing_back, Ordering::Relaxed);
+            if lb_played {
+                any_monitor = true;
             }
         }
 
@@ -1137,5 +1296,44 @@ mod tests {
         assert!((chunk[479] - 0.479).abs() < 1e-6);
         assert_eq!(chunk[480], 0.0);
         assert_eq!(chunk[CHUNK_SAMPLES - 1], 0.0);
+    }
+
+    #[test]
+    fn mic_loopback_records_transitions_to_playback_and_finishes() {
+        let mut lb = MicLoopbackState::default();
+        lb.start(2);
+        let (rec, play, prog, _) = lb.status();
+        assert!(rec && !play && prog == 0.0);
+        assert!(!lb.wants_monitor_warmup());
+
+        let chunk = vec![0.25f32; CHUNK_SAMPLES];
+        for _ in 0..190 {
+            lb.record_chunk(&chunk);
+        }
+        assert!(lb.wants_monitor_warmup());
+        for _ in 0..10 {
+            lb.record_chunk(&chunk);
+        }
+        let (rec2, play2, _, peak_db) = lb.status();
+        assert!(!rec2 && play2);
+        assert!(lb.wants_monitor_warmup());
+        assert!(peak_db > -15.0);
+
+        let mut mon = vec![0.0f32; CHUNK_SAMPLES];
+        let mut ticks = 0;
+        while lb.pop_playback_into(&mut mon) {
+            ticks += 1;
+            if ticks > 300 {
+                break;
+            }
+        }
+        assert_eq!(ticks, 200);
+        let (rec3, play3, _, _) = lb.status();
+        assert!(!rec3 && !play3);
+
+        lb.start(2);
+        assert!(lb.status().0);
+        lb.abort_no_mic();
+        assert_eq!(lb.status(), (false, false, 0.0, DB_FLOOR));
     }
 }

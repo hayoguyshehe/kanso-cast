@@ -31,13 +31,13 @@ use core_types::{
     ModuleDescriptor, OverlayCommand, PendingPermissionPrompt, PluginCatalogEntry, PluginInfo,
     PluginOverlayBatch, PluginUiItem, KansoTheme, RecordingConfig, RecordingStats,
     ReplayBufferConfig, ReplayBufferStats, Scene, SceneLayer, SourceKind, StreamCanvasTarget,
-    StreamConfig, StreamProtocol, StreamStats, StreamTarget, StudioProfile, StudioRuntimeContext,
-    SystemCapabilities, TransitionConfig, TransitionKind, UnifiedChatMessage, WebcamDeviceInfo,
-    DB_FLOOR,
+    StreamConfig, StreamOutputSize, StreamProtocol, StreamStats, StreamTarget, StudioProfile,
+    StudioRuntimeContext, SystemCapabilities, TransitionConfig, TransitionKind, UnifiedChatMessage,
+    WebcamDeviceInfo, DB_FLOOR,
 };
 use encoder_output::{
-    auto_optimize, find_ffmpeg, probe_encoders, remux_mkv_to_mp4, FfmpegRecorder,
-    ReplayBufferSession, StreamSupervisor,
+    auto_optimize, find_ffmpeg, probe_encoders, recommend_stream_profile_for_upload,
+    remux_mkv_to_mp4, FfmpegRecorder, ReplayBufferSession, StreamSupervisor,
 };
 use parking_lot::{Mutex, RwLock};
 use plugin_runtime::{load_kansotheme, PluginManager};
@@ -240,7 +240,46 @@ pub struct StudioController {
     health_alerts: RwLock<Vec<HealthAlert>>,
     highlight_markers: RwLock<Vec<HighlightMarker>>,
     last_snapshot_path: RwLock<Option<PathBuf>>,
+    last_session_recap: RwLock<Option<SessionRecap>>,
     started_at: Instant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StarterScenePackKind {
+    GamingPc,
+    MobileGamingCast,
+    JustChattingPodcast,
+    VtuberPngTuber,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PreFlightReport {
+    pub has_capture_source: bool,
+    pub has_enabled_stream_target: bool,
+    pub has_stream_key: bool,
+    pub mic_ready: bool,
+    pub mic_muted: bool,
+    pub rnnoise_enabled: bool,
+    pub echo_risk: bool,
+    pub network_reachable: bool,
+    pub network_rtt_ms: Option<u32>,
+    pub estimated_upload_kbps: Option<u32>,
+    pub recommended_bitrate_kbps: u32,
+    pub recommended_size: StreamOutputSize,
+    pub recommendation_label: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionRecap {
+    pub mode: String,
+    pub duration_secs: f64,
+    pub frames_total: u64,
+    pub frames_dropped: u64,
+    pub drop_pct: f32,
+    pub final_bitrate_kbps: u32,
+    pub final_resolution: String,
+    pub output_path: Option<String>,
+    pub highlight_count: usize,
 }
 
 impl StudioController {
@@ -445,6 +484,7 @@ impl StudioController {
             health_alerts: RwLock::new(Vec::new()),
             highlight_markers: RwLock::new(Vec::new()),
             last_snapshot_path: RwLock::new(None),
+            last_session_recap: RwLock::new(None),
             started_at: Instant::now(),
         });
 
@@ -954,6 +994,25 @@ impl StudioController {
         !self.redo_stack.lock().is_empty()
     }
 
+    fn ensure_valid_scene_ids(&self) {
+        let scenes = self.scenes.read();
+        let Some(first_id) = scenes.first().map(|s| s.id.clone()) else {
+            return;
+        };
+        {
+            let mut act = self.active_scene_id.write();
+            if !scenes.iter().any(|s| s.id == *act) {
+                *act = first_id.clone();
+            }
+        }
+        {
+            let mut prv = self.preview_scene_id.write();
+            if !scenes.iter().any(|s| s.id == *prv) {
+                *prv = first_id;
+            }
+        }
+    }
+
     pub fn undo(&self) -> bool {
         let Some(prev) = self.undo_stack.lock().pop() else {
             return false;
@@ -961,7 +1020,9 @@ impl StudioController {
         let curr = self.scenes.read().clone();
         self.redo_stack.lock().push(curr);
         *self.scenes.write() = prev;
+        self.ensure_valid_scene_ids();
         self.sync_webcam_sessions();
+        self.sync_media_sessions();
         self.save_profile();
         true
     }
@@ -973,7 +1034,9 @@ impl StudioController {
         let curr = self.scenes.read().clone();
         self.undo_stack.lock().push(curr);
         *self.scenes.write() = next;
+        self.ensure_valid_scene_ids();
         self.sync_webcam_sessions();
+        self.sync_media_sessions();
         self.save_profile();
         true
     }
@@ -1423,6 +1486,26 @@ impl StudioController {
                     }
                 }
             }
+            if stats.elapsed_secs >= 1.0 && self.streamer.lock().is_none() {
+                let total = stats.frames_encoded + stats.frames_dropped;
+                let drop_pct = if total > 0 {
+                    (stats.frames_dropped as f32 / total as f32) * 100.0
+                } else {
+                    0.0
+                };
+                let cfg = self.config.read().clone();
+                *self.last_session_recap.write() = Some(SessionRecap {
+                    mode: "Rekaman".to_string(),
+                    duration_secs: stats.elapsed_secs,
+                    frames_total: stats.frames_encoded,
+                    frames_dropped: stats.frames_dropped,
+                    drop_pct,
+                    final_bitrate_kbps: cfg.video_bitrate_kbps,
+                    final_resolution: format!("{}x{}", cfg.width, cfg.height),
+                    output_path: stats.remuxed_mp4_path.clone().or_else(|| stats.output_path.clone()),
+                    highlight_count: self.highlight_markers.read().len(),
+                });
+            }
             *self.last_stats.write() = stats.clone();
             if let Some(ref out_path) = stats.output_path {
                 if !out_path.is_empty() {
@@ -1599,8 +1682,15 @@ impl StudioController {
     }
 
     pub fn update_stream_config(&self, next: StreamConfig) -> Result<()> {
-        if self.streamer.lock().is_some() {
-            anyhow::bail!("Stop active livestream before editing stream targets");
+        let cur = self.stream_config.read().clone();
+        {
+            let sup_guard = self.streamer.lock();
+            if let Some(ref sup) = *sup_guard {
+                if cur.targets != next.targets || cur.stream_delay_secs != next.stream_delay_secs {
+                    anyhow::bail!("Stop active livestream before editing stream targets");
+                }
+                sup.update_live_config(next.clone());
+            }
         }
         *self.stream_config.write() = next;
         self.save_profile();
@@ -1642,6 +1732,31 @@ impl StudioController {
         self.sync_audio_sinks();
         if let Some(sup) = active {
             let stats = sup.stop();
+            if stats.elapsed_secs >= 1.0 {
+                let total = stats.frames_sent + stats.frames_dropped;
+                let drop_pct = if total > 0 {
+                    (stats.frames_dropped as f32 / total as f32) * 100.0
+                } else {
+                    0.0
+                };
+                let res = if stats.active_output_width > 0 && stats.active_output_height > 0 {
+                    format!("{}x{}", stats.active_output_width, stats.active_output_height)
+                } else {
+                    let c = self.config.read();
+                    format!("{}x{}", c.width, c.height)
+                };
+                *self.last_session_recap.write() = Some(SessionRecap {
+                    mode: "Livestream".to_string(),
+                    duration_secs: stats.elapsed_secs,
+                    frames_total: stats.frames_sent,
+                    frames_dropped: stats.frames_dropped,
+                    drop_pct,
+                    final_bitrate_kbps: stats.active_bitrate_kbps,
+                    final_resolution: res,
+                    output_path: None,
+                    highlight_count: self.highlight_markers.read().len(),
+                });
+            }
             *self.last_stream_stats.write() = stats;
         }
         Ok(())
@@ -2785,6 +2900,85 @@ impl StudioController {
         srv.launch_android_usb_scrcpy(serial)
     }
 
+    pub fn cast_webcam_urls(&self) -> Option<(String, String, Option<(usize, Vec<bool>)>)> {
+        let guard = self.cast_service.lock();
+        guard
+            .as_ref()
+            .map(|s| (s.webcam_lan_url(), s.webcam_usb_url(), s.webcam_qr_matrix().ok()))
+    }
+
+    pub fn cast_start_usb_webcam(&self, serial: Option<&str>) -> Result<String> {
+        let mut guard = self.cast_service.lock();
+        let srv = guard
+            .as_mut()
+            .ok_or_else(|| anyhow!("Aktifkan modul Webcam HP & Cast terlebih dahulu"))?;
+        srv.start_android_usb_webcam(serial, true)
+    }
+
+    pub fn cast_stop_usb_webcam(&self) {
+        if let Some(ref mut srv) = *self.cast_service.lock() {
+            srv.stop_android_usb_webcam();
+        }
+    }
+
+    pub fn cast_launch_android_camera_scrcpy(
+        &self,
+        serial: Option<&str>,
+        facing_front: bool,
+    ) -> Result<()> {
+        let mut guard = self.cast_service.lock();
+        let srv = guard
+            .as_mut()
+            .ok_or_else(|| anyhow!("Aktifkan modul Webcam HP & Cast terlebih dahulu"))?;
+        srv.launch_android_usb_camera_scrcpy(serial, facing_front)
+    }
+
+    /// Auto-installs `mod.cast-device` and adds a Phone Webcam layer (PiP) onto the active scene.
+    pub fn add_mobile_webcam_layer(&self, use_network_feed: bool) -> Result<String> {
+        if !self.is_module_installed("mod.cast-device") {
+            self.install_module("mod.cast-device")?;
+        }
+        let feed_id = if use_network_feed { "network" } else { "wireless" };
+        let layer_name = if use_network_feed {
+            "Webcam HP (DroidCam / IP LAN)".to_string()
+        } else {
+            "Webcam HP (USB / Wi-Fi)".to_string()
+        };
+        let scene_id = self.active_scene_id();
+        let existing_id = self.scenes.read().iter().find(|s| s.id == scene_id).and_then(|s| {
+            s.layers.iter().find_map(|l| match &l.source_kind {
+                SourceKind::ModuleFeed {
+                    module_id,
+                    feed_id: fid,
+                } if module_id == "mod.cast-device" && fid == feed_id => Some(l.id.clone()),
+                _ => None,
+            })
+        });
+        if let Some(id) = existing_id {
+            return Ok(id);
+        }
+        let layer_id = format!("mobcam-{}", uuid::Uuid::new_v4().simple());
+        let mut tr = LayerTransform::pip_bottom_right();
+        tr.corner_radius = 14.0;
+        self.add_layer(
+            &scene_id,
+            SceneLayer {
+                id: layer_id.clone(),
+                name: layer_name,
+                source_kind: SourceKind::ModuleFeed {
+                    module_id: "mod.cast-device".to_string(),
+                    feed_id: feed_id.to_string(),
+                },
+                enabled: true,
+                visibility: LayerVisibility::Both,
+                landscape: tr.clone(),
+                portrait: tr,
+                filter: LayerFilter::default(),
+            },
+        );
+        Ok(layer_id)
+    }
+
     pub fn ai_config(&self) -> AiByokConfig {
         self.ai_config.read().clone()
     }
@@ -3329,6 +3523,538 @@ impl StudioController {
 
     pub fn live2d_inspect_model3(&self, path: &Path) -> Result<Model3Summary> {
         parse_model3_json(path)
+    }
+
+    pub fn last_session_recap(&self) -> Option<SessionRecap> {
+        self.last_session_recap.read().clone()
+    }
+
+    pub fn clear_session_recap(&self) {
+        *self.last_session_recap.write() = None;
+    }
+
+    pub fn start_mic_loopback_test(&self, duration_secs: u32) {
+        if let Some(ref ae) = *self.audio_engine.lock() {
+            ae.start_mic_loopback_test(duration_secs);
+        }
+    }
+
+    pub fn stop_mic_loopback_test(&self) {
+        if let Some(ref ae) = *self.audio_engine.lock() {
+            ae.stop_mic_loopback_test();
+        }
+    }
+
+    pub fn mic_loopback_status(&self) -> (bool, bool, f32, f32) {
+        self.audio_engine
+            .lock()
+            .as_ref()
+            .map(AudioEngine::mic_loopback_status)
+            .unwrap_or((false, false, 0.0, DB_FLOOR))
+    }
+
+    pub fn has_echo_risk(&self) -> bool {
+        self.audio_engine
+            .lock()
+            .as_ref()
+            .map(AudioEngine::has_echo_risk)
+            .unwrap_or(false)
+    }
+
+    pub fn run_preflight_check(&self, probe_network: bool) -> PreFlightReport {
+        let scenes = self.scenes();
+        let active_id = self.active_scene_id();
+        let active_scene = scenes.iter().find(|s| s.id == active_id);
+        let has_capture_source = self.selected_target().is_some()
+            || active_scene
+                .map(|s| {
+                    s.layers.iter().any(|l| {
+                        l.enabled
+                            && matches!(
+                                l.source_kind,
+                                SourceKind::DisplayCapture
+                                    | SourceKind::WindowCapture
+                                    | SourceKind::Webcam { .. }
+                                    | SourceKind::ModuleFeed { .. }
+                                    | SourceKind::MediaVideo { .. }
+                                    | SourceKind::Image { .. }
+                            )
+                    })
+                })
+                .unwrap_or(false);
+
+        let scfg = self.stream_config();
+        let enabled_targets: Vec<StreamTarget> = scfg
+            .targets
+            .iter()
+            .filter(|t| t.enabled && !t.ingest_url.trim().is_empty())
+            .cloned()
+            .collect();
+        let has_enabled_stream_target = !enabled_targets.is_empty();
+        let has_stream_key = enabled_targets
+            .iter()
+            .any(|t| !t.stream_key.trim().is_empty() || matches!(t.protocol, StreamProtocol::Srt | StreamProtocol::Whip));
+
+        let channels = self.audio_channels();
+        let mic = channels.iter().find(|c| {
+            matches!(c.source_kind, core_types::AudioSourceKind::Microphone)
+                || c.id.to_ascii_lowercase().contains("mic")
+        });
+        let mic_ready = mic.map(|c| c.active).unwrap_or(false);
+        let mic_muted = mic.map(|c| c.muted).unwrap_or(false);
+        let rnnoise_enabled = mic.map(|c| c.dsp.noise_suppression).unwrap_or(false);
+        let echo_risk = self.has_echo_risk();
+
+        let (network_reachable, network_rtt_ms, estimated_upload_kbps) = if probe_network {
+            probe_stream_endpoint_rtt(enabled_targets.first())
+        } else {
+            (false, None, None)
+        };
+
+        let est = estimated_upload_kbps.unwrap_or_else(|| self.config.read().video_bitrate_kbps.saturating_add(1500));
+        let (rec_br, rec_size, rec_lbl) = recommend_stream_profile_for_upload(est);
+
+        PreFlightReport {
+            has_capture_source,
+            has_enabled_stream_target,
+            has_stream_key,
+            mic_ready,
+            mic_muted,
+            rnnoise_enabled,
+            echo_risk,
+            network_reachable,
+            network_rtt_ms,
+            estimated_upload_kbps,
+            recommended_bitrate_kbps: rec_br,
+            recommended_size: rec_size,
+            recommendation_label: rec_lbl.to_string(),
+        }
+    }
+
+    pub fn apply_preflight_recommendations(
+        &self,
+        bitrate_kbps: u32,
+        size: StreamOutputSize,
+        enable_auto: bool,
+    ) -> Result<()> {
+        let mut next = self.stream_config();
+        next.dynamic_bitrate = enable_auto;
+        next.auto_stream_size = enable_auto;
+        next.max_bitrate_kbps = bitrate_kbps.clamp(500, 12_000);
+        next.stream_output_size = size;
+        next.min_bitrate_kbps = next.min_bitrate_kbps.min(next.max_bitrate_kbps.saturating_sub(300).max(500));
+        self.update_stream_config(next)
+    }
+
+    /// 1-click beginner audio balance: Podcast voice clarity on Mic + Auto-Ducking on Desktop + -1 dB Master Limiter.
+    pub fn apply_beginner_audio_balance(&self) -> String {
+        let channels = self.audio_channels();
+        let mut updated_mic = 0usize;
+        for ch in channels {
+            let is_mic = matches!(ch.source_kind, core_types::AudioSourceKind::Microphone)
+                || ch.id.to_ascii_lowercase().contains("mic");
+            let mut dsp = ch.dsp.clone();
+            if is_mic {
+                dsp.noise_suppression = true;
+                dsp.noise_gate_enabled = true;
+                dsp.noise_gate_threshold_db = -45.0;
+                dsp.compressor_enabled = true;
+                dsp.compressor_threshold_db = -18.0;
+                dsp.compressor_ratio = 4.0;
+                dsp.limiter_enabled = true;
+                dsp.limiter_ceiling_db = -1.0;
+                dsp.monitor_enabled = false;
+                dsp.enhance.preset = "Podcast".to_string();
+                dsp.enhance.deesser_enabled = true;
+                self.set_channel_dsp(&ch.id, dsp);
+                if ch.muted || ch.volume < 0.85 {
+                    self.set_audio_channel(&ch.id, ch.volume.max(1.0), false);
+                }
+                updated_mic += 1;
+            } else {
+                dsp.enhance.auto_duck_enabled = true;
+                dsp.enhance.auto_duck_db = -8.0;
+                self.set_channel_dsp(&ch.id, dsp);
+                if ch.volume > 0.80 {
+                    self.set_audio_channel(&ch.id, 0.78, ch.muted);
+                }
+            }
+        }
+        let mut mb = self.master_bus();
+        mb.limiter_enabled = true;
+        mb.ceiling_db = -1.0;
+        mb.target_lufs = -14.0;
+        self.set_master_bus(mb);
+        format!("Audio Seimbang Aktif ({updated_mic} Mic: RNNoise+Comp+Auto-Duck ON, Monitor OFF)")
+    }
+
+    /// 1-click Starter Scene Pack: populates 5 ready-to-live scenes cleanly (undoable with Ctrl+Z).
+    pub fn apply_starter_scene_pack(&self, kind: StarterScenePackKind) -> Result<usize> {
+        self.push_undo_snapshot();
+        match kind {
+            StarterScenePackKind::MobileGamingCast => {
+                if !self.is_module_installed("mod.cast-device") {
+                    self.install_module("mod.cast-device")?;
+                }
+            }
+            StarterScenePackKind::VtuberPngTuber => {
+                if !self.is_module_installed("mod.pngtuber") {
+                    self.install_module("mod.pngtuber")?;
+                }
+            }
+            _ => {}
+        }
+
+        let cams = self.webcams();
+        let cam_src = cams
+            .first()
+            .map(|w| SourceKind::Webcam {
+                device_index: w.index,
+                device_name: w.name.clone(),
+            });
+
+        let stamp = uuid::Uuid::new_v4().simple().to_string();
+        let mk_id = |tag: &str| format!("pack-{tag}-{}", &stamp[..6]);
+        let make_text = |id: &str, name: &str, txt: &str, y: f32| SceneLayer {
+            id: id.to_string(),
+            name: name.to_string(),
+            source_kind: SourceKind::Text {
+                content: txt.to_string(),
+                font_size: 40.0,
+                color: [248, 250, 252, 255],
+                bg_color: Some([15, 23, 42, 210]),
+            },
+            enabled: true,
+            visibility: LayerVisibility::Both,
+            landscape: LayerTransform {
+                x: 0.14,
+                y,
+                w: 0.72,
+                h: 0.18,
+                ..LayerTransform::full_canvas()
+            },
+            portrait: LayerTransform {
+                x: 0.08,
+                y,
+                w: 0.84,
+                h: 0.16,
+                ..LayerTransform::full_canvas()
+            },
+            filter: LayerFilter::default(),
+        };
+        let make_bg = |id: &str, a: [u8; 4], b: [u8; 4]| SceneLayer {
+            id: id.to_string(),
+            name: "Latar Gradasi".to_string(),
+            source_kind: SourceKind::ColorBackdrop { color_a: a, color_b: b },
+            enabled: true,
+            visibility: LayerVisibility::Both,
+            landscape: LayerTransform::full_canvas(),
+            portrait: LayerTransform::full_canvas(),
+            filter: LayerFilter::default(),
+        };
+
+        let mut main_layers = Vec::new();
+        let main_name = match kind {
+            StarterScenePackKind::GamingPc => {
+                main_layers.push(SceneLayer {
+                    id: mk_id("gamecap"),
+                    name: "Layar Game / PC".to_string(),
+                    source_kind: SourceKind::DisplayCapture,
+                    enabled: true,
+                    visibility: LayerVisibility::Both,
+                    landscape: LayerTransform::full_canvas(),
+                    portrait: LayerTransform::full_canvas(),
+                    filter: LayerFilter::default(),
+                });
+                if let Some(csrc) = cam_src.clone() {
+                    let mut tr = LayerTransform::pip_bottom_right();
+                    tr.corner_radius = 12.0;
+                    main_layers.push(SceneLayer {
+                        id: mk_id("cam"),
+                        name: "Kamera Facecam".to_string(),
+                        source_kind: csrc,
+                        enabled: true,
+                        visibility: LayerVisibility::Both,
+                        landscape: tr.clone(),
+                        portrait: tr,
+                        filter: LayerFilter::default(),
+                    });
+                }
+                "Gameplay + Facecam"
+            }
+            StarterScenePackKind::MobileGamingCast => {
+                main_layers.push(SceneLayer {
+                    id: mk_id("mobcast"),
+                    name: "Layar HP (Cast Device)".to_string(),
+                    source_kind: SourceKind::ModuleFeed {
+                        module_id: "mod.cast-device".to_string(),
+                        feed_id: "wireless".to_string(),
+                    },
+                    enabled: true,
+                    visibility: LayerVisibility::Both,
+                    landscape: LayerTransform::full_canvas(),
+                    portrait: LayerTransform::full_canvas(),
+                    filter: LayerFilter::default(),
+                });
+                if let Some(csrc) = cam_src.clone() {
+                    let mut tr = LayerTransform::pip_bottom_right();
+                    tr.corner_radius = 12.0;
+                    main_layers.push(SceneLayer {
+                        id: mk_id("mcam"),
+                        name: "Kamera Facecam".to_string(),
+                        source_kind: csrc,
+                        enabled: true,
+                        visibility: LayerVisibility::Both,
+                        landscape: tr.clone(),
+                        portrait: tr,
+                        filter: LayerFilter::default(),
+                    });
+                }
+                "Mobile Game (Cast HP)"
+            }
+            StarterScenePackKind::JustChattingPodcast => {
+                main_layers.push(make_bg(&mk_id("chatbg"), [19, 24, 38, 255], [45, 27, 78, 255]));
+                if let Some(csrc) = cam_src.clone() {
+                    let mut tr = LayerTransform {
+                        x: 0.08,
+                        y: 0.08,
+                        w: 0.84,
+                        h: 0.84,
+                        corner_radius: 16.0,
+                        ..LayerTransform::full_canvas()
+                    };
+                    tr.corner_radius = 16.0;
+                    main_layers.push(SceneLayer {
+                        id: mk_id("fullcam"),
+                        name: "Kamera Ngobrol Utama".to_string(),
+                        source_kind: csrc,
+                        enabled: true,
+                        visibility: LayerVisibility::Both,
+                        landscape: tr.clone(),
+                        portrait: tr,
+                        filter: LayerFilter::default(),
+                    });
+                } else {
+                    main_layers.push(make_text(&mk_id("chattxt"), "Banner Ngobrol", "JUST CHATTING — MARI NGOBROL!", 0.40));
+                }
+                "Ngobrol Utama (Full Cam)"
+            }
+            StarterScenePackKind::VtuberPngTuber => {
+                main_layers.push(SceneLayer {
+                    id: mk_id("vtcap"),
+                    name: "Layar Konten / Game".to_string(),
+                    source_kind: SourceKind::DisplayCapture,
+                    enabled: true,
+                    visibility: LayerVisibility::Both,
+                    landscape: LayerTransform::full_canvas(),
+                    portrait: LayerTransform::full_canvas(),
+                    filter: LayerFilter::default(),
+                });
+                let mut tr = LayerTransform::pip_bottom_right();
+                tr.corner_radius = 14.0;
+                main_layers.push(SceneLayer {
+                    id: mk_id("pngav"),
+                    name: "Avatar PNGTuber".to_string(),
+                    source_kind: SourceKind::ModuleFeed {
+                        module_id: "mod.pngtuber".to_string(),
+                        feed_id: "avatar".to_string(),
+                    },
+                    enabled: true,
+                    visibility: LayerVisibility::Both,
+                    landscape: tr.clone(),
+                    portrait: tr,
+                    filter: LayerFilter::default(),
+                });
+                "VTuber Stage + PNGTuber"
+            }
+        };
+
+        let chat_overlay = SceneLayer {
+            id: mk_id("chatov"),
+            name: "Live Chat Overlay".to_string(),
+            source_kind: SourceKind::ChatOverlay,
+            enabled: true,
+            visibility: LayerVisibility::StreamOnly,
+            landscape: LayerTransform {
+                x: 0.03,
+                y: 0.56,
+                w: 0.30,
+                h: 0.36,
+                ..LayerTransform::full_canvas()
+            },
+            portrait: LayerTransform {
+                x: 0.04,
+                y: 0.62,
+                w: 0.92,
+                h: 0.24,
+                ..LayerTransform::full_canvas()
+            },
+            filter: LayerFilter::default(),
+        };
+        main_layers.push(chat_overlay);
+
+        let main_id = mk_id("main");
+        let built = vec![
+            Scene {
+                id: mk_id("start"),
+                name: "1. Starting Soon".to_string(),
+                layers: vec![
+                    make_bg(&mk_id("sbg"), [15, 23, 42, 255], [30, 58, 138, 255]),
+                    make_text(&mk_id("stxt"), "Teks Mulai", "STREAM SEGERA DIMULAI — SIAPKAN CEMILAN!", 0.38),
+                ],
+            },
+            Scene {
+                id: mk_id("chat"),
+                name: "2. Just Chatting".to_string(),
+                layers: {
+                    let mut ls = vec![
+                        make_bg(&mk_id("jbg"), [20, 20, 34, 255], [67, 20, 70, 255]),
+                        make_text(&mk_id("jtxt"), "Lower Third", "SAPA PENONTON & CEK CHAT DULU", 0.78),
+                    ];
+                    if let Some(csrc) = cam_src {
+                        let mut tr = LayerTransform {
+                            x: 0.14,
+                            y: 0.10,
+                            w: 0.72,
+                            h: 0.64,
+                            corner_radius: 16.0,
+                            ..LayerTransform::full_canvas()
+                        };
+                        tr.corner_radius = 16.0;
+                        ls.push(SceneLayer {
+                            id: mk_id("jcam"),
+                            name: "Kamera Ngobrol".to_string(),
+                            source_kind: csrc,
+                            enabled: true,
+                            visibility: LayerVisibility::Both,
+                            landscape: tr.clone(),
+                            portrait: tr,
+                            filter: LayerFilter::default(),
+                        });
+                    }
+                    ls
+                },
+            },
+            Scene {
+                id: main_id.clone(),
+                name: format!("3. {main_name}"),
+                layers: main_layers,
+            },
+            Scene {
+                id: mk_id("brb"),
+                name: "4. BRB (Istirahat)".to_string(),
+                layers: vec![
+                    make_bg(&mk_id("bbg"), [18, 24, 32, 255], [15, 118, 110, 255]),
+                    make_text(&mk_id("btxt"), "Teks BRB", "SEBENTAR YA (BRB) — JANGAN KE MANA-MANA!", 0.40),
+                ],
+            },
+            Scene {
+                id: mk_id("end"),
+                name: "5. Stream Ending".to_string(),
+                layers: vec![
+                    make_bg(&mk_id("ebg"), [24, 24, 37, 255], [131, 24, 67, 255]),
+                    make_text(&mk_id("etxt"), "Teks Penutup", "TERIMA KASIH SUDAH MENONTON! SAMPAI JUMPA!", 0.40),
+                ],
+            },
+        ];
+        let count = built.len();
+        {
+            let mut sc = self.scenes.write();
+            *sc = built;
+        }
+        self.set_active_scene(&main_id);
+        self.sync_webcam_sessions();
+        Ok(count)
+    }
+
+    /// 1-column Donation Alert Wizard (Saweria / Trakteer / Sociabuzz / Bagibagi / StreamElements).
+    pub fn setup_donation_alert_url(
+        &self,
+        provider_label: &str,
+        overlay_url: &str,
+    ) -> Result<String> {
+        let trimmed = overlay_url.trim();
+        let low = trimmed.to_ascii_lowercase();
+        if !low.starts_with("http://") && !low.starts_with("https://") {
+            anyhow::bail!("Masukkan URL overlay alert yang valid diawali https:// atau http://");
+        }
+        if !self.is_module_installed("mod.browser-source") {
+            self.install_module("mod.browser-source")?;
+        } else {
+            self.start_module_runtime("mod.browser-source")?;
+        }
+        self.browser_source_set_config(BrowserSourceConfig {
+            url: trimmed.to_string(),
+            width: 800,
+            height: 280,
+            refresh_ms: 1200,
+            use_headless_browser: detect_system_edge_or_chrome().is_some(),
+        });
+        let scene_id = self.active_scene_id();
+        let already = self.scenes.read().iter().any(|s| {
+            s.id == scene_id
+                && s.layers.iter().any(|l| {
+                    matches!(
+                        &l.source_kind,
+                        SourceKind::ModuleFeed { module_id, feed_id }
+                            if module_id == "mod.browser-source" && feed_id == "web"
+                    )
+                })
+        });
+        if !already {
+            let tr = LayerTransform {
+                x: 0.25,
+                y: 0.04,
+                w: 0.50,
+                h: 0.24,
+                ..LayerTransform::full_canvas()
+            };
+            self.add_layer(
+                &scene_id,
+                SceneLayer {
+                    id: format!("donasi-{}", &uuid::Uuid::new_v4().simple().to_string()[..6]),
+                    name: format!("Alert Donasi ({provider_label})"),
+                    source_kind: SourceKind::ModuleFeed {
+                        module_id: "mod.browser-source".to_string(),
+                        feed_id: "web".to_string(),
+                    },
+                    enabled: true,
+                    visibility: LayerVisibility::StreamOnly,
+                    landscape: tr.clone(),
+                    portrait: LayerTransform {
+                        x: 0.08,
+                        y: 0.06,
+                        w: 0.84,
+                        h: 0.20,
+                        ..LayerTransform::full_canvas()
+                    },
+                    filter: LayerFilter::default(),
+                },
+            );
+        }
+        self.save_profile();
+        Ok(format!("Overlay alert {provider_label} terpasang di adegan aktif"))
+    }
+
+    pub fn simulate_test_donation_alert(&self, donor: &str, amount: &str, message: &str) {
+        if let Some(ref ae) = *self.audio_engine.lock() {
+            ae.play_sfx_tone(880.0, 220);
+        }
+        let payload = serde_json::json!({
+            "donor": donor,
+            "amount": amount,
+            "message": message,
+        })
+        .to_string();
+        self.dispatch_plugin_action("id-donations", "test_donation", &payload);
+        self.dispatch_plugin_action("stream-alerts", "test_alert", &payload);
+        if self.is_module_installed("mod.live-chat-pro") {
+            self.chat_pro_push_test(
+                ChatPlatform::YouTube,
+                donor,
+                &format!("[TEST DONASI {amount}] {message}"),
+            );
+        }
     }
 
     pub fn is_island_active(&self) -> bool {
@@ -4747,6 +5473,54 @@ fn render_canvas_nv12(
         })
         .collect();
     gpu.render_layers_nv12(out_w, out_h, &inputs, also_rgba)
+}
+
+fn probe_stream_endpoint_rtt(target: Option<&StreamTarget>) -> (bool, Option<u32>, Option<u32>) {
+    use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+
+    let host_port: String = target
+        .and_then(|t| {
+            let clean = t.ingest_url.trim();
+            let rest = clean.split("://").nth(1)?;
+            let host_part = rest.split('/').next()?.split('?').next()?.trim();
+            if host_part.contains(':') {
+                Some(host_part.to_string())
+            } else if clean.starts_with("rtmps://") || clean.starts_with("https://") {
+                Some(format!("{host_part}:443"))
+            } else if clean.starts_with("rtmp://") {
+                Some(format!("{host_part}:1935"))
+            } else if clean.starts_with("srt://") {
+                Some(format!("{host_part}:9000"))
+            } else {
+                Some(format!("{host_part}:1935"))
+            }
+        })
+        .unwrap_or_else(|| "a.rtmp.youtube.com:1935".to_string());
+
+    let Ok(addrs) = host_port.to_socket_addrs() else {
+        return (false, None, None);
+    };
+    let addrs: Vec<SocketAddr> = addrs.take(2).collect();
+    if addrs.is_empty() {
+        return (false, None, None);
+    }
+    let start = Instant::now();
+    for addr in addrs {
+        if TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok() {
+            let rtt_ms = start.elapsed().as_millis().max(1) as u32;
+            let est_upload_kbps = if rtt_ms <= 35 {
+                9000
+            } else if rtt_ms <= 85 {
+                5500
+            } else if rtt_ms <= 160 {
+                3200
+            } else {
+                1800
+            };
+            return (true, Some(rtt_ms), Some(est_upload_kbps));
+        }
+    }
+    (false, None, None)
 }
 
 #[cfg(test)]

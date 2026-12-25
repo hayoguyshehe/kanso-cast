@@ -11,7 +11,9 @@ use kanso_modules::clip_trimmer::ClipExportMode;
 use kanso_modules::stream_deck::list_hid_keyboards;
 
 use crate::app::KansoCastApp;
-use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, studio_card};
+use crate::components::{
+    badge_chip, cta_button, pill_button, pill_icon_button, studio_card, with_tooltip,
+};
 use crate::icons;
 use crate::input::render_text_input;
 use crate::theme::{ThemeTokens, hsla_rgb};
@@ -282,43 +284,149 @@ fn render_cast_device(
 ) -> Div {
     let mut card = studio_card(t, Some(t.accent));
     if let Some((lan_url, qr_opt, stats)) = app.controller.cast_status() {
+        let webcam_urls = app.controller.cast_webcam_urls();
+        let active_qr = webcam_urls
+            .as_ref()
+            .and_then(|(_, _, wqr)| wqr.clone())
+            .or(qr_opt);
+        let usb_url = webcam_urls
+            .as_ref()
+            .map(|(_, u, _)| u.clone())
+            .unwrap_or_default();
+        let webcam_lan_url = webcam_urls
+            .as_ref()
+            .map(|(w, _, _)| w.clone())
+            .unwrap_or_else(|| format!("{lan_url}&mode=webcam"));
+
         card = card
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(11.0))
+                    .font_weight(FontWeight::BOLD)
                     .text_color(t.text)
-                    .child(format!("Mirror HP Tanpa Aplikasi: {lan_url}")),
+                    .child(format!("Webcam HP Wi-Fi: {webcam_lan_url}")),
             )
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(10.5))
                     .text_color(t.muted)
+                    .child(format!("Cast Layar / Studio: {lan_url}")),
+            )
+            .when(!usb_url.is_empty(), |el| {
+                el.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(10.0))
+                        .text_color(if stats.wired_adb_reverse_active { t.ok } else { t.muted })
+                        .child(format!(
+                            "URL USB ADB ({}): {usb_url}",
+                            if stats.wired_adb_reverse_active { "Aktif" } else { "Siap" }
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(t.muted)
                     .child(format!(
-                        "Frame Nirkabel: {} ({}) • Network: {} • ADB: {} device",
+                        "Nirkabel: {} frame ({}) • LAN Pull: {} • ADB USB: {} device{}",
                         stats.wireless_frames,
                         stats.wireless_resolution,
                         stats.network_frames,
-                        stats.adb_devices.len()
+                        stats.adb_devices.len(),
+                        if stats.wired_scrcpy_camera_active { " • Kamera scrcpy Aktif" } else { "" }
                     )),
             )
-            .when_some(qr_opt, |el, (sz, bits)| {
+            .when_some(active_qr, |el, (sz, bits)| {
                 el.child(
                     div()
                         .w_full()
                         .flex()
-                        .justify_center()
-                        .child(render_qr_grid(sz, &bits, 4.0, t)),
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .child(render_qr_grid(sz, &bits, 3.5, t))
+                        .child(
+                            div()
+                                .text_size(px(9.5))
+                                .text_color(t.muted)
+                                .child("Scan QR di HP (1 Wi-Fi) • Jika kamera diblokir browser HTTP, gunakan USB ADB di bawah atau DroidCam/IP Webcam LAN"),
+                        ),
                 )
             })
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        pill_icon_button(
+                            "cast-add-webcam-pip",
+                            t,
+                            icons::VIDEO_CAMERA,
+                            "+ Webcam HP (PiP)",
+                            true,
+                            t.accent,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.controller.add_mobile_webcam_layer(false) {
+                                Ok(id) => {
+                                    this.selected_layer_id = Some(id);
+                                    this.status_toast = Some((
+                                        true,
+                                        "Webcam HP (Wi-Fi/USB) ditambahkan ke kanvas (PiP)".to_string(),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        pill_button(
+                            "cast-add-lan-pip",
+                            t,
+                            "+ Feed LAN (PiP)",
+                            false,
+                            t.accent2,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.controller.add_mobile_webcam_layer(true) {
+                                Ok(id) => {
+                                    this.selected_layer_id = Some(id);
+                                    this.status_toast = Some((
+                                        true,
+                                        "Feed Webcam LAN (DroidCam/IP) ditambahkan (PiP)".to_string(),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            )
             .child(add_feed_layer_btn(
                 "cast-add-layer",
-                "+ Tambah Cast ke Layar",
+                "+ Tambah Cast Penuh ke Layar",
                 "mod.cast-device",
                 "wireless",
                 "Cast Device (Wireless)",
                 t,
                 cx,
             ))
+            .child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(t.muted)
+                    .child("Tips DroidCam/IP Webcam Wi-Fi: isi http://IP-HP:8080/video atau :4747/video lalu klik Pull Stream LAN"),
+            )
             .child(
                 render_text_input(
                     "cast-pull-url",
@@ -366,7 +474,102 @@ fn render_cast_device(
                     ),
             )
             .child(
-                pill_button("cast-adb-launch", t, "Mirror Android USB (scrcpy)", false, t.ok)
+                div()
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.text)
+                    .child("Mode Kabel USB (Zero Latency & Stabil):"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        pill_button(
+                            "cast-usb-start",
+                            t,
+                            "Webcam USB (ADB)",
+                            stats.wired_adb_reverse_active,
+                            t.ok,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.controller.cast_start_usb_webcam(None) {
+                                Ok(url) => {
+                                    this.status_toast = Some((
+                                        true,
+                                        format!("USB Webcam siap — buka di HP: {url}"),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        pill_button("cast-usb-stop", t, "Stop USB", false, t.danger).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.controller.cast_stop_usb_webcam();
+                                this.status_toast =
+                                    Some((true, "Tunnel USB ADB Webcam dihentikan".to_string()));
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        pill_button(
+                            "cast-usb-cam-front",
+                            t,
+                            "Kamera Depan (USB)",
+                            stats.wired_scrcpy_camera_active,
+                            t.accent,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.controller.cast_launch_android_camera_scrcpy(None, true) {
+                                Ok(()) => {
+                                    this.status_toast = Some((
+                                        true,
+                                        "Kamera depan Android via USB (scrcpy) diluncurkan".to_string(),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        pill_button(
+                            "cast-usb-cam-back",
+                            t,
+                            "Belakang",
+                            false,
+                            t.accent2,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            match this.controller.cast_launch_android_camera_scrcpy(None, false) {
+                                Ok(()) => {
+                                    this.status_toast = Some((
+                                        true,
+                                        "Kamera belakang Android via USB (scrcpy) diluncurkan".to_string(),
+                                    ));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .child(
+                pill_button("cast-adb-launch", t, "Mirror Layar Android USB (scrcpy)", false, t.ok)
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         match this.controller.cast_launch_android_scrcpy(None) {
@@ -1553,16 +1756,21 @@ fn render_auto_switcher(
                             })),
                         )
                         .child(
-                            pill_icon_button(
-                                SharedString::from(format!("asw-del-{ri}")),
+                            with_tooltip(
+                                pill_icon_button(
+                                    SharedString::from(format!("asw-del-{ri}")),
+                                    t,
+                                    icons::TRASH,
+                                    "",
+                                    false,
+                                    t.danger,
+                                )
+                                .px_1p5()
+                                .py_0p5(),
+                                "Hapus aturan Auto-Switcher ini",
+                                None,
                                 t,
-                                icons::TRASH,
-                                "",
-                                false,
-                                t.danger,
                             )
-                            .px_1p5()
-                            .py_0p5()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let mut next = rules_del.clone();
                                 next.retain(|x| x.id != r_id_del);

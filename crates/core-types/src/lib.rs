@@ -877,6 +877,79 @@ fn default_reconnect_delay() -> u32 {
     3
 }
 
+/// Target stream output resolution preset (either locked or ceiling for Auto Stream Size).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StreamOutputSize {
+    #[default]
+    MatchCanvas,
+    P1080,
+    P720,
+    P540,
+    P480,
+}
+
+impl StreamOutputSize {
+    pub fn label(self) -> &'static str {
+        match self {
+            StreamOutputSize::MatchCanvas => "Ikuti Kanvas",
+            StreamOutputSize::P1080 => "1080p",
+            StreamOutputSize::P720 => "720p",
+            StreamOutputSize::P540 => "540p",
+            StreamOutputSize::P480 => "480p",
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            StreamOutputSize::MatchCanvas => StreamOutputSize::P1080,
+            StreamOutputSize::P1080 => StreamOutputSize::P720,
+            StreamOutputSize::P720 => StreamOutputSize::P540,
+            StreamOutputSize::P540 => StreamOutputSize::P480,
+            StreamOutputSize::P480 => StreamOutputSize::MatchCanvas,
+        }
+    }
+
+    /// Computes even dimensions `(w, h)` preserving orientation and never upscaling beyond `(src_w, src_h)`.
+    pub fn dimensions_for(self, src_w: u32, src_h: u32) -> (u32, u32) {
+        let base_w = src_w.max(320) & !1;
+        let base_h = src_h.max(240) & !1;
+        let portrait = base_h > base_w;
+        let (tw, th) = match self {
+            StreamOutputSize::MatchCanvas => (base_w, base_h),
+            StreamOutputSize::P1080 => {
+                if portrait {
+                    (1080, 1920)
+                } else {
+                    (1920, 1080)
+                }
+            }
+            StreamOutputSize::P720 => {
+                if portrait {
+                    (720, 1280)
+                } else {
+                    (1280, 720)
+                }
+            }
+            StreamOutputSize::P540 => {
+                if portrait {
+                    (540, 960)
+                } else {
+                    (960, 540)
+                }
+            }
+            StreamOutputSize::P480 => {
+                if portrait {
+                    (480, 856)
+                } else {
+                    (856, 480)
+                }
+            }
+        };
+        (tw.min(base_w).max(320) & !1, th.min(base_h).max(240) & !1)
+    }
+}
+
 /// Live streaming & free native multistream configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -890,6 +963,12 @@ pub struct StreamConfig {
     pub dynamic_bitrate: bool,
     #[serde(default = "default_stream_bitrate_floor")]
     pub min_bitrate_kbps: u32,
+    #[serde(default)]
+    pub max_bitrate_kbps: u32,
+    #[serde(default = "default_true")]
+    pub auto_stream_size: bool,
+    #[serde(default)]
+    pub stream_output_size: StreamOutputSize,
     #[serde(default)]
     pub stream_delay_secs: u32,
 }
@@ -936,6 +1015,9 @@ impl Default for StreamConfig {
             reconnect_delay_secs: 3,
             dynamic_bitrate: true,
             min_bitrate_kbps: 1500,
+            max_bitrate_kbps: 0,
+            auto_stream_size: true,
+            stream_output_size: StreamOutputSize::MatchCanvas,
             stream_delay_secs: 0,
         }
     }
@@ -952,6 +1034,10 @@ pub struct StreamTargetStatus {
     pub reconnect_attempts: u32,
     pub dropped_frames: u64,
     pub current_bitrate_kbps: u32,
+    #[serde(default)]
+    pub current_output_width: u32,
+    #[serde(default)]
+    pub current_output_height: u32,
     pub last_error: Option<String>,
 }
 
@@ -965,6 +1051,12 @@ pub struct StreamStats {
     pub frames_dropped: u64,
     pub current_fps: f32,
     pub active_bitrate_kbps: u32,
+    #[serde(default)]
+    pub active_output_width: u32,
+    #[serde(default)]
+    pub active_output_height: u32,
+    #[serde(default)]
+    pub auto_scaled_down: bool,
     pub target_statuses: Vec<StreamTargetStatus>,
     pub last_error: Option<String>,
 }
@@ -978,6 +1070,9 @@ impl Default for StreamStats {
             frames_dropped: 0,
             current_fps: 0.0,
             active_bitrate_kbps: 0,
+            active_output_width: 0,
+            active_output_height: 0,
+            auto_scaled_down: false,
             target_statuses: Vec::new(),
             last_error: None,
         }
@@ -2361,5 +2456,22 @@ mod tests {
         let m_parsed: HighlightMarker =
             serde_json::from_str(&m_json).expect("deserialize HighlightMarker");
         assert_eq!(marker, m_parsed);
+    }
+
+    #[test]
+    fn stream_output_size_and_legacy_stream_config_round_trip() {
+        assert_eq!(StreamOutputSize::P720.dimensions_for(1920, 1080), (1280, 720));
+        assert_eq!(StreamOutputSize::P720.dimensions_for(1080, 1920), (720, 1280));
+        // Never upscales smaller source canvas
+        assert_eq!(StreamOutputSize::P1080.dimensions_for(1280, 720), (1280, 720));
+        assert_eq!(StreamOutputSize::P480.dimensions_for(854, 480), (854, 480));
+
+        let legacy_json = r#"{"targets":[],"autoReconnect":true,"reconnectDelaySecs":3,"dynamicBitrate":false,"minBitrateKbps":1800}"#;
+        let parsed: StreamConfig = serde_json::from_str(legacy_json).expect("legacy stream config");
+        assert!(!parsed.dynamic_bitrate);
+        assert!(parsed.auto_stream_size);
+        assert_eq!(parsed.stream_output_size, StreamOutputSize::MatchCanvas);
+        assert_eq!(parsed.max_bitrate_kbps, 0);
+        assert_eq!(parsed.min_bitrate_kbps, 1800);
     }
 }

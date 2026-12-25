@@ -5,7 +5,7 @@ use core_types::{
     builtin_themes, AudioSourceKind, CanvasPreset, CaptureTargetKind, LayerTransform,
     LayerVisibility, ModuleCategory, ModuleInstallState, OutputContainer, PluginStatus,
     PluginUiItem, RateControlMode, RecordingConfig, SourceKind, StreamCanvasTarget, StreamConfig,
-    StreamProtocol, TransitionKind,
+    StreamOutputSize, StreamProtocol, TransitionKind,
 };
 use gpui::{
     BoxShadow, Context, CursorStyle, Div, FocusHandle, FontWeight, Hsla, ImageSource,
@@ -13,7 +13,7 @@ use gpui::{
     SharedString, Stateful, Window, div, img, prelude::*, px,
 };
 use smallvec::SmallVec;
-use studio_core::controller::{PreviewFrameBuffer, StudioController};
+use studio_core::controller::{PreFlightReport, PreviewFrameBuffer, StudioController};
 
 use crate::canvas_overlay::{
     apply_corner_resize, render_canvas_manipulation_overlay, snap_transform,
@@ -108,6 +108,12 @@ pub struct KansoCastApp {
     pub remux_busy: bool,
     pub optimizer_busy: bool,
     pub auto_switcher_target_scene_id: Option<String>,
+    pub preflight_open: bool,
+    pub preflight_tab: u8,
+    pub preflight_busy: bool,
+    pub preflight_report: Option<PreFlightReport>,
+    pub donation_provider: SharedString,
+    pub recap_open: bool,
 }
 
 impl KansoCastApp {
@@ -229,6 +235,12 @@ impl KansoCastApp {
             remux_busy: false,
             optimizer_busy: false,
             auto_switcher_target_scene_id: None,
+            preflight_open: false,
+            preflight_tab: 0,
+            preflight_busy: false,
+            preflight_report: None,
+            donation_provider: SharedString::from("Saweria"),
+            recap_open: false,
         };
         app.refresh_preview_if_needed();
         app
@@ -1183,7 +1195,7 @@ impl KansoCastApp {
                 is_primary,
                 ..
             }) => {
-                let star = if is_primary { " ★" } else { "" };
+                let star = if is_primary { " [Utama]" } else { "" };
                 format!("[Display] {name} ({width}×{height}){star}")
             }
             Some(CaptureTargetKind::Window { ref title, .. }) => format!("[Window] {title}"),
@@ -1964,7 +1976,7 @@ impl KansoCastApp {
             let scene_id = scene.id.clone();
             let last_layer = scene.layers.last().map(|l| l.id.clone());
             let label = if studio_mode && is_live && is_prv {
-                format!("★ {}", scene.name)
+                format!("LIVE+PRV • {}", scene.name)
             } else if studio_mode && is_prv {
                 format!("PRV • {}", scene.name)
             } else if studio_mode && is_live {
@@ -2040,17 +2052,22 @@ impl KansoCastApp {
                             cx,
                         )))
                         .child(
-                            pill_icon_button("sc-rename-apply", t, icons::CHECK, "", true, t.ok)
-                                .px_1()
-                                .py_0p5()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let nxt = this.inputs.value(&ren_key_click, "");
-                                    if !nxt.trim().is_empty() {
-                                        this.controller.rename_scene(&ed_for_ren, nxt.trim());
-                                    }
-                                    this.scene_rename_open = false;
-                                    cx.notify();
-                                })),
+                            with_tooltip(
+                                pill_icon_button("sc-rename-apply", t, icons::CHECK, "", true, t.ok)
+                                    .px_1()
+                                    .py_0p5(),
+                                "Simpan nama adegan",
+                                None,
+                                t,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let nxt = this.inputs.value(&ren_key_click, "");
+                                if !nxt.trim().is_empty() {
+                                    this.controller.rename_scene(&ed_for_ren, nxt.trim());
+                                }
+                                this.scene_rename_open = false;
+                                cx.notify();
+                            })),
                         ),
                 )
             })
@@ -2359,20 +2376,29 @@ impl KansoCastApp {
                             cx.notify();
                         }))
                         .child(
-                            pill_icon_button(
-                                SharedString::from(format!("layer-eye-{idx}")),
-                                t,
+                            with_tooltip(
+                                pill_icon_button(
+                                    SharedString::from(format!("layer-eye-{idx}")),
+                                    t,
+                                    if layer.enabled {
+                                        icons::EYE
+                                    } else {
+                                        icons::EYE_SLASH
+                                    },
+                                    "",
+                                    layer.enabled,
+                                    t.accent,
+                                )
+                                .px_1()
+                                .py_0p5(),
                                 if layer.enabled {
-                                    icons::EYE
+                                    "Sembunyikan layer ini"
                                 } else {
-                                    icons::EYE_SLASH
+                                    "Tampilkan layer ini"
                                 },
-                                "",
-                                layer.enabled,
-                                t.accent,
+                                None,
+                                t,
                             )
-                            .px_1()
-                            .py_0p5()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.controller.toggle_layer_enabled(&sid_eye, &lid_eye);
                                 cx.stop_propagation();
@@ -3107,24 +3133,56 @@ impl KansoCastApp {
                         this.status_toast = Some((false, err.to_string()));
                     } else {
                         this.push_activity("Live", "accent", "Siaran Berhenti", "Stream offline");
+                        if this.controller.last_session_recap().is_some() {
+                            this.recap_open = true;
+                        }
                     }
                     cx.notify();
                 }))
             } else {
-                cta_button("btn-start-live", t, icons::BROADCAST, "Mulai Live", t.ok)
+                div()
+                    .id("live-ctrl-row")
                     .w_full()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        match this.controller.start_streaming() {
-                            Ok(()) => this.on_live_started(),
-                            Err(err) => {
-                                this.status_toast = Some((false, err.to_string()));
-                                this.workspace_mode = WorkspaceMode::Setup;
-                                this.active_dock_tab = SharedString::from("stream");
-                                this.hub_open = true;
-                            }
-                        }
-                        cx.notify();
-                    }))
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        cta_button("btn-start-live", t, icons::BROADCAST, "Mulai Live", t.ok)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                match this.controller.start_streaming() {
+                                    Ok(()) => this.on_live_started(),
+                                    Err(err) => {
+                                        this.status_toast = Some((false, err.to_string()));
+                                        this.workspace_mode = WorkspaceMode::Setup;
+                                        this.active_dock_tab = SharedString::from("stream");
+                                        this.hub_open = true;
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        with_tooltip(
+                            pill_icon_button(
+                                "btn-preflight-15s",
+                                t,
+                                icons::CHECK_CIRCLE,
+                                "Cek 15d",
+                                false,
+                                t.accent2,
+                            ),
+                            "Cek Pra-Live 15 Detik, Tes Mic & Paket 5 Adegan",
+                            None,
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.preflight_open = true;
+                            this.preflight_tab = 0;
+                            this.preflight_report = Some(this.controller.run_preflight_check(false));
+                            cx.notify();
+                        })),
+                    )
             })
             .child(if stats.is_recording {
                 cta_button("btn-stop-rec", t, icons::STOP, "Stop Rekam", t.danger)
@@ -3132,6 +3190,8 @@ impl KansoCastApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Err(err) = this.controller.stop_recording() {
                             this.status_toast = Some((false, err.to_string()));
+                        } else if this.controller.last_session_recap().is_some() {
+                            this.recap_open = true;
                         }
                         cx.notify();
                     }))
@@ -4377,16 +4437,21 @@ impl KansoCastApp {
                                 let rm_armed = self
                                     .is_armed(&ArmedAction::DeleteStreamTarget(tgt.id.clone()));
                                 el.child(
-                                    pill_icon_button(
-                                        SharedString::from(format!("stream-rm-{idx}")),
+                                    with_tooltip(
+                                        pill_icon_button(
+                                            SharedString::from(format!("stream-rm-{idx}")),
+                                            t,
+                                            icons::TRASH,
+                                            if rm_armed { "Yakin?" } else { "" },
+                                            rm_armed,
+                                            t.danger,
+                                        )
+                                        .px_1()
+                                        .py_0p5(),
+                                        "Hapus target stream ini",
+                                        None,
                                         t,
-                                        icons::TRASH,
-                                        if rm_armed { "Yakin?" } else { "" },
-                                        rm_armed,
-                                        t.danger,
                                     )
-                                    .px_1()
-                                    .py_0p5()
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if this.arm_or_confirm(
                                             ArmedAction::DeleteStreamTarget(tid_del.clone()),
@@ -4455,15 +4520,20 @@ impl KansoCastApp {
                                 cx,
                             )))
                             .child(
-                                pill_icon_button(
-                                    SharedString::from(format!("tgt-save-{idx}")),
+                                with_tooltip(
+                                    pill_icon_button(
+                                        SharedString::from(format!("tgt-save-{idx}")),
+                                        t,
+                                        icons::CHECK,
+                                        "",
+                                        true,
+                                        t.ok,
+                                    )
+                                    .px_1p5(),
+                                    "Simpan URL & Stream Key target ini",
+                                    None,
                                     t,
-                                    icons::CHECK,
-                                    "",
-                                    true,
-                                    t.ok,
                                 )
-                                .px_1p5()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let u = this.inputs.value(&url_key_s, &orig_url);
                                     let k = this.inputs.value(&key_key_s, &orig_key);
@@ -4572,12 +4642,92 @@ impl KansoCastApp {
             );
         }
 
+        let st_stats = self.controller.stream_stats();
+        let max_br_label = if scfg.max_bitrate_kbps == 0 {
+            "Max: Auto".to_string()
+        } else {
+            format!("Max: {}k", scfg.max_bitrate_kbps)
+        };
+        let min_br_label = format!("Min: {}k", scfg.min_bitrate_kbps);
+        let size_label = format!("Size: {}", scfg.stream_output_size.label());
+        let active_out_label = if st_stats.active_output_width > 0 && st_stats.active_output_height > 0 {
+            format!(
+                "Aktif: {} kbps • {}x{}{}",
+                st_stats.active_bitrate_kbps,
+                st_stats.active_output_width,
+                st_stats.active_output_height,
+                if st_stats.auto_scaled_down { " (Auto-Skala)" } else { "" }
+            )
+        } else if !scfg.dynamic_bitrate && !scfg.auto_stream_size {
+            "Mode Manual (Auto Bitrate & Auto Size OFF)".to_string()
+        } else {
+            format!(
+                "Target: {} • Min {}k",
+                scfg.stream_output_size.label(),
+                scfg.min_bitrate_kbps
+            )
+        };
+
         tgt_card = tgt_card
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .gap_1p5()
+                    .gap_1()
+                    .child(
+                        pill_button(
+                            "stream-dynbit",
+                            t,
+                            if scfg.dynamic_bitrate { "Auto Bitrate: ON" } else { "Auto Bitrate: OFF" },
+                            scfg.dynamic_bitrate,
+                            t.accent,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let mut next = this.controller.stream_config();
+                            next.dynamic_bitrate = !next.dynamic_bitrate;
+                            let state = if next.dynamic_bitrate { "ON" } else { "OFF (Manual)" };
+                            this.apply_stream_config(next);
+                            this.status_toast = Some((true, format!("Auto Bitrate: {state}")));
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        pill_button(
+                            "stream-autosize",
+                            t,
+                            if scfg.auto_stream_size { "Auto Size: ON" } else { "Auto Size: OFF" },
+                            scfg.auto_stream_size,
+                            t.accent2,
+                        )
+                        .flex_1()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let mut next = this.controller.stream_config();
+                            next.auto_stream_size = !next.auto_stream_size;
+                            let state = if next.auto_stream_size { "ON" } else { "OFF (Manual)" };
+                            this.apply_stream_config(next);
+                            this.status_toast = Some((true, format!("Auto Size Stream: {state}")));
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        pill_button("stream-out-size", t, size_label, scfg.stream_output_size != StreamOutputSize::MatchCanvas, t.accent)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.stream_output_size = next.stream_output_size.cycle();
+                                let lbl = next.stream_output_size.label();
+                                this.apply_stream_config(next);
+                                this.status_toast = Some((true, format!("Resolusi Stream: {lbl}")));
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         pill_button("stream-autorecon", t, "Auto-Reconnect", scfg.auto_reconnect, t.ok)
                             .flex_1()
@@ -4587,17 +4737,51 @@ impl KansoCastApp {
                                 this.apply_stream_config(next);
                                 cx.notify();
                             })),
-                    )
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_1()
                     .child(
-                        pill_button("stream-dynbit", t, "Dyn Bitrate", scfg.dynamic_bitrate, t.accent)
+                        pill_button("stream-max-br", t, max_br_label, scfg.max_bitrate_kbps > 0, t.accent2)
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let mut next = this.controller.stream_config();
-                                next.dynamic_bitrate = !next.dynamic_bitrate;
+                                next.max_bitrate_kbps = match next.max_bitrate_kbps {
+                                    0 => 2500,
+                                    2500 => 4500,
+                                    4500 => 6000,
+                                    6000 => 8000,
+                                    _ => 0,
+                                };
+                                this.apply_stream_config(next);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        pill_button("stream-min-br", t, min_br_label, false, t.muted)
+                            .flex_1()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.controller.stream_config();
+                                next.min_bitrate_kbps = match next.min_bitrate_kbps {
+                                    1000 => 1500,
+                                    1500 => 2500,
+                                    _ => 1000,
+                                };
                                 this.apply_stream_config(next);
                                 cx.notify();
                             })),
                     ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(10.0))
+                    .text_color(if st_stats.auto_scaled_down { t.warn } else { t.muted })
+                    .child(active_out_label),
             )
             .child(delay_row);
 
@@ -4646,6 +4830,98 @@ impl KansoCastApp {
             .or_else(|| channels.first());
 
         let mut list = div().w_full().flex().flex_col().gap_2();
+        let echo_risk = self.controller.has_echo_risk();
+        let (lb_rec, lb_play, lb_prog, lb_peak) = self.controller.mic_loopback_status();
+        let lb_label = if lb_rec {
+            format!("Rekam {:.0}%", lb_prog * 100.0)
+        } else if lb_play {
+            format!("Putar {:.0}%", lb_prog * 100.0)
+        } else if lb_peak > -58.0 {
+            format!("Mic {:.1} dB", lb_peak)
+        } else {
+            "Tes Mic 4d".to_string()
+        };
+        list = list.child(
+            studio_card(t, Some(if echo_risk { t.warn } else { t.accent2 }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            with_tooltip(
+                                pill_icon_button(
+                                    "audio-auto-balance",
+                                    t,
+                                    icons::SLIDERS,
+                                    "Auto-Balance",
+                                    true,
+                                    t.ok,
+                                )
+                                .flex_1(),
+                                "Atur suara seimbang otomatis: RNNoise + Comp + Auto-Ducking + Monitor OFF",
+                                None,
+                                t,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let msg = this.controller.apply_beginner_audio_balance();
+                                this.status_toast = Some((true, msg));
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            with_tooltip(
+                                pill_icon_button(
+                                    "audio-mic-loopback",
+                                    t,
+                                    icons::WAVEFORM,
+                                    lb_label,
+                                    lb_rec || lb_play,
+                                    t.accent2,
+                                )
+                                .flex_1(),
+                                "Rekam mic 4 detik lalu putar balik lokal (aman dari bocor ke stream)",
+                                None,
+                                t,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let (r, p, _, _) = this.controller.mic_loopback_status();
+                                if r || p {
+                                    this.controller.stop_mic_loopback_test();
+                                } else {
+                                    this.controller.start_mic_loopback_test(4);
+                                }
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .when(echo_risk, |el| {
+                    el.child(
+                        div()
+                            .w_full()
+                            .px_2()
+                            .py_1()
+                            .bg(ThemeTokens::tint(t.warn, 0.14))
+                            .border(px(1.0))
+                            .border_color(t.warn)
+                            .rounded(px(t.radius_btn))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(ph_icon(icons::WARNING, 12.5, t.warn))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.warn)
+                                    .child("Risiko Gema: Monitor Mic aktif ke speaker — klik Auto-Balance."),
+                            ),
+                    )
+                }),
+        );
         let mut ch_row = div().flex().flex_row().flex_wrap().gap_1();
         for (idx, c) in channels.iter().enumerate() {
             let cid = c.id.clone();
@@ -6378,11 +6654,15 @@ impl gpui::Render for KansoCastApp {
                         || this.overlay_dup_prompt_open
                         || this.optimizer_open
                         || this.onboarding_open
+                        || this.preflight_open
+                        || this.recap_open
                         || this.armed_action.is_some();
                     if this.onboarding_open {
                         this.controller.dismiss_onboarding();
                     }
                     this.output_popover_open = false;
+                    this.preflight_open = false;
+                    this.recap_open = false;
                     this.scene_rename_open = false;
                     this.menu_open = false;
                     this.theme_menu_open = false;
@@ -6936,6 +7216,16 @@ impl gpui::Render for KansoCastApp {
             .when(self.menu_open, |el| el.child(render_menu_popover(self, &t, cx)))
             .when(self.optimizer_open, |el| el.child(render_optimizer_modal(self, &t, cx)))
             .when(self.onboarding_open, |el| el.child(self.render_onboarding_modal(&t, cx)))
+            .when(self.preflight_open, |el| {
+                el.child(crate::beginner_tools::render_preflight_modal(
+                    self, &t, vp_w, vp_h, cx,
+                ))
+            })
+            .when(self.recap_open, |el| {
+                el.child(crate::beginner_tools::render_session_recap_modal(
+                    self, &t, vp_w, vp_h, cx,
+                ))
+            })
             .when(self.shortcuts_open, |el| {
                 el.child(render_shortcuts_modal(self, &t, cx))
             })

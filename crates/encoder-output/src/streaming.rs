@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -10,12 +10,146 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use core_types::{
     hide_console_window, InputPixelFormat, RecordingConfig, StreamCanvasTarget, StreamConfig,
-    StreamProtocol, StreamStats, StreamTarget, StreamTargetStatus, VideoEncoderKind,
+    StreamOutputSize, StreamProtocol, StreamStats, StreamTarget, StreamTargetStatus,
+    VideoEncoderKind,
 };
 use parking_lot::Mutex;
 use tracing::{info, warn};
 
 use crate::{create_audio_pipe, drain_stderr, run_audio_pipe_writer, run_video_writer};
+
+/// Computes adaptive stream resolution clamped cleanly to `(base_w, base_h)` while preserving orientation.
+pub fn select_stream_size_for_bitrate(
+    base_w: u32,
+    base_h: u32,
+    bitrate_kbps: u32,
+) -> (u32, u32) {
+    let bw = base_w.max(320) & !1;
+    let bh = base_h.max(240) & !1;
+    let portrait = bh > bw;
+    let (tw, th) = if bitrate_kbps >= 4200 {
+        (bw, bh)
+    } else if bitrate_kbps >= 2200 {
+        if portrait { (720, 1280) } else { (1280, 720) }
+    } else if bitrate_kbps >= 1200 {
+        if portrait { (540, 960) } else { (960, 540) }
+    } else if portrait {
+        (480, 856)
+    } else {
+        (856, 480)
+    };
+    (tw.min(bw).max(320) & !1, th.min(bh).max(240) & !1)
+}
+
+pub fn step_down_stream_size(cur_w: u32, cur_h: u32) -> (u32, u32) {
+    let short_side = cur_w.min(cur_h);
+    let portrait = cur_h > cur_w;
+    if short_side > 720 {
+        if portrait { (720, 1280) } else { (1280, 720) }
+    } else if short_side > 540 {
+        if portrait { (540, 960) } else { (960, 540) }
+    } else if portrait {
+        (480, 856)
+    } else {
+        (856, 480)
+    }
+}
+
+pub fn step_up_stream_size(cur_w: u32, cur_h: u32, base_w: u32, base_h: u32) -> (u32, u32) {
+    let bw = base_w.max(320) & !1;
+    let bh = base_h.max(240) & !1;
+    let short_side = cur_w.min(cur_h);
+    let portrait = bh > bw;
+    let (tw, th) = if short_side < 540 {
+        if portrait { (540, 960) } else { (960, 540) }
+    } else if short_side < 720 {
+        if portrait { (720, 1280) } else { (1280, 720) }
+    } else {
+        (bw, bh)
+    };
+    (tw.min(bw).max(320) & !1, th.min(bh).max(240) & !1)
+}
+
+/// Deterministic Auto Bitrate + Auto Stream Size step controller (down on congestion, recover after stable windows).
+#[allow(clippy::too_many_arguments)]
+pub fn compute_adaptive_stream_step(
+    base_w: u32,
+    base_h: u32,
+    base_bitrate: u32,
+    cur_bitrate: u32,
+    cur_w: u32,
+    cur_h: u32,
+    min_bitrate: u32,
+    auto_bitrate: bool,
+    auto_size: bool,
+    drop_pct: u64,
+    clean_windows: u32,
+) -> Option<(u32, u32, u32)> {
+    if !auto_bitrate && !auto_size {
+        return None;
+    }
+    let bw = base_w.max(320) & !1;
+    let bh = base_h.max(240) & !1;
+    if drop_pct >= 15 {
+        let floor = min_bitrate.max(500).min(base_bitrate);
+        let next_br = if auto_bitrate {
+            ((cur_bitrate as f32 * 0.75).round() as u32)
+                .max(floor)
+                .min(base_bitrate)
+        } else {
+            cur_bitrate
+        };
+        let (next_w, next_h) = if auto_size {
+            if auto_bitrate {
+                select_stream_size_for_bitrate(bw, bh, next_br)
+            } else {
+                step_down_stream_size(cur_w, cur_h)
+            }
+        } else {
+            (cur_w, cur_h)
+        };
+        if (next_br, next_w, next_h) != (cur_bitrate, cur_w, cur_h) {
+            return Some((next_br, next_w, next_h));
+        }
+    } else if drop_pct <= 2 && clean_windows >= 12 {
+        let next_br = if auto_bitrate && cur_bitrate < base_bitrate {
+            let stepped = (cur_bitrate as f32 * 1.35).round() as u32;
+            if stepped >= ((base_bitrate as f32 * 0.85) as u32) {
+                base_bitrate
+            } else {
+                stepped.min(base_bitrate)
+            }
+        } else {
+            cur_bitrate.min(base_bitrate)
+        };
+        let (next_w, next_h) = if auto_size {
+            if auto_bitrate {
+                select_stream_size_for_bitrate(bw, bh, next_br)
+            } else {
+                step_up_stream_size(cur_w, cur_h, bw, bh)
+            }
+        } else {
+            (bw, bh)
+        };
+        if (next_br, next_w, next_h) != (cur_bitrate, cur_w, cur_h) {
+            return Some((next_br, next_w, next_h));
+        }
+    }
+    None
+}
+
+/// Recommends safe initial stream bitrate + resolution tier for an estimated upload bandwidth (kbps).
+pub fn recommend_stream_profile_for_upload(upload_kbps: u32) -> (u32, StreamOutputSize, &'static str) {
+    if upload_kbps >= 7500 {
+        (6000, StreamOutputSize::P1080, "1080p60 Lancar")
+    } else if upload_kbps >= 4500 {
+        (3500, StreamOutputSize::P720, "720p60 Stabil")
+    } else if upload_kbps >= 2500 {
+        (2000, StreamOutputSize::P540, "540p Hemat Kuota")
+    } else {
+        (1200, StreamOutputSize::P480, "480p Anti-Buffering")
+    }
+}
 
 /// Builds FFmpeg `-f tee` output specification for 1x-encode zero-fee multistream fan-out.
 pub fn build_tee_muxer_string(targets: &[StreamTarget]) -> String {
@@ -57,6 +191,35 @@ impl FfmpegStreamer {
         pix_fmt: InputPixelFormat,
         targets: &[StreamTarget],
     ) -> Result<(Self, SyncSender<Vec<u8>>)> {
+        Self::start_scaled(
+            ffmpeg,
+            encoder,
+            width,
+            height,
+            width,
+            height,
+            fps,
+            video_bitrate_kbps,
+            audio_bitrate_kbps,
+            pix_fmt,
+            targets,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_scaled(
+        ffmpeg: &Path,
+        encoder: VideoEncoderKind,
+        src_width: u32,
+        src_height: u32,
+        out_width: u32,
+        out_height: u32,
+        fps: u32,
+        video_bitrate_kbps: u32,
+        audio_bitrate_kbps: u32,
+        pix_fmt: InputPixelFormat,
+        targets: &[StreamTarget],
+    ) -> Result<(Self, SyncSender<Vec<u8>>)> {
         let active: Vec<StreamTarget> = targets
             .iter()
             .filter(|t| t.enabled && !t.ingest_url.trim().is_empty())
@@ -70,8 +233,10 @@ impl FfmpegStreamer {
 
         let args = build_stream_ffmpeg_args(
             encoder,
-            width,
-            height,
+            src_width,
+            src_height,
+            out_width,
+            out_height,
             fps,
             video_bitrate_kbps,
             audio_bitrate_kbps,
@@ -126,10 +291,12 @@ impl FfmpegStreamer {
             .spawn(move || drain_stderr(stderr, s_err))?;
 
         info!(
-            "Live streamer started ({} target(s), {}x{} @ {}fps, {} kbps)",
+            "Live streamer started ({} target(s), src {}x{} -> out {}x{} @ {}fps, {} kbps)",
             active.len(),
-            width,
-            height,
+            src_width,
+            src_height,
+            out_width,
+            out_height,
             fps,
             video_bitrate_kbps
         );
@@ -222,8 +389,10 @@ impl FfmpegStreamer {
 #[allow(clippy::too_many_arguments)]
 fn build_stream_ffmpeg_args(
     encoder: VideoEncoderKind,
-    width: u32,
-    height: u32,
+    src_width: u32,
+    src_height: u32,
+    out_width: u32,
+    out_height: u32,
     fps: u32,
     video_bitrate_kbps: u32,
     audio_bitrate_kbps: u32,
@@ -231,7 +400,7 @@ fn build_stream_ffmpeg_args(
     audio_pipe_path: &str,
     targets: &[StreamTarget],
 ) -> Result<Vec<String>> {
-    let size = format!("{width}x{height}");
+    let size = format!("{src_width}x{src_height}");
     let fps_str = fps.to_string();
     let gop = (fps.saturating_mul(2)).max(30).to_string();
     let v_bitrate = format!("{video_bitrate_kbps}k");
@@ -272,6 +441,13 @@ fn build_stream_ffmpeg_args(
         "-map".into(),
         "1:a:0".into(),
     ];
+
+    if (out_width, out_height) != (src_width, src_height) {
+        args.extend([
+            "-vf".into(),
+            format!("scale={out_width}:{out_height}:flags=fast_bilinear"),
+        ]);
+    }
 
     match encoder {
         VideoEncoderKind::NvencH264 => {
@@ -428,10 +604,13 @@ fn build_stream_ffmpeg_args(
 
 struct PipelineSlot {
     canvas_target: StreamCanvasTarget,
-    width: u32,
-    height: u32,
+    src_width: u32,
+    src_height: u32,
     fps: u32,
-    bitrate_kbps: u32,
+    base_bitrate_kbps: u32,
+    active_bitrate_kbps: AtomicU32,
+    active_out_width: AtomicU32,
+    active_out_height: AtomicU32,
     audio_bitrate_kbps: u32,
     targets: Vec<StreamTarget>,
     streamer: Mutex<Option<FfmpegStreamer>>,
@@ -450,7 +629,7 @@ pub struct StreamSupervisor {
     ffmpeg: PathBuf,
     encoder: VideoEncoderKind,
     pix_fmt: InputPixelFormat,
-    stream_cfg: StreamConfig,
+    live_cfg: Arc<Mutex<StreamConfig>>,
     slots: Arc<Vec<PipelineSlot>>,
     delay_queue: Mutex<VecDeque<(Instant, bool, Vec<u8>)>>,
     started_at: Instant,
@@ -506,7 +685,7 @@ impl StreamSupervisor {
         let mut slots = Vec::with_capacity(groups.len());
 
         for (canvas_target, targets) in groups {
-            let (width, height) = match canvas_target {
+            let (src_width, src_height) = match canvas_target {
                 StreamCanvasTarget::Primary16x9 => {
                     if rec_cfg.canvas_mode == core_types::CanvasPreset::Portrait1080p {
                         (1080, 1920)
@@ -518,18 +697,34 @@ impl StreamSupervisor {
                 }
                 StreamCanvasTarget::Portrait9x16 => (1080, 1920),
             };
-            let bitrate = targets
+            let base_bitrate_kbps = targets
                 .first()
                 .and_then(|t| t.video_bitrate_kbps)
-                .unwrap_or_else(|| rec_cfg.video_bitrate_kbps.min(6500));
+                .unwrap_or_else(|| {
+                    if stream_cfg.max_bitrate_kbps > 0 {
+                        stream_cfg.max_bitrate_kbps.clamp(500, 25_000)
+                    } else {
+                        rec_cfg.video_bitrate_kbps.min(6500)
+                    }
+                });
+            let (base_out_width, base_out_height) = stream_cfg
+                .stream_output_size
+                .dimensions_for(src_width, src_height);
+            let (init_w, init_h) = if stream_cfg.auto_stream_size {
+                select_stream_size_for_bitrate(base_out_width, base_out_height, base_bitrate_kbps)
+            } else {
+                (base_out_width, base_out_height)
+            };
 
-            let (streamer, audio_tx) = FfmpegStreamer::start(
+            let (streamer, audio_tx) = FfmpegStreamer::start_scaled(
                 ffmpeg,
                 rec_cfg.encoder,
-                width,
-                height,
+                src_width,
+                src_height,
+                init_w,
+                init_h,
                 rec_cfg.fps,
-                bitrate,
+                base_bitrate_kbps,
                 rec_cfg.audio_bitrate_kbps,
                 pix_fmt,
                 &targets,
@@ -560,10 +755,13 @@ impl StreamSupervisor {
 
             slots.push(PipelineSlot {
                 canvas_target,
-                width,
-                height,
+                src_width,
+                src_height,
                 fps: rec_cfg.fps,
-                bitrate_kbps: bitrate,
+                base_bitrate_kbps,
+                active_bitrate_kbps: AtomicU32::new(base_bitrate_kbps),
+                active_out_width: AtomicU32::new(init_w),
+                active_out_height: AtomicU32::new(init_h),
                 audio_bitrate_kbps: rec_cfg.audio_bitrate_kbps,
                 targets,
                 streamer: Mutex::new(Some(streamer)),
@@ -578,11 +776,12 @@ impl StreamSupervisor {
         }
 
         let slots_arc = Arc::new(slots);
+        let live_cfg = Arc::new(Mutex::new(stream_cfg.clone()));
         let mon_slots = slots_arc.clone();
         let mon_stop = stop_flag.clone();
         let mon_ffmpeg = ffmpeg.to_path_buf();
         let mon_enc = rec_cfg.encoder;
-        let mon_cfg = stream_cfg.clone();
+        let mon_cfg = live_cfg.clone();
 
         let monitor_thread = thread::Builder::new()
             .name("kanso-stream-supervisor".to_string())
@@ -594,7 +793,7 @@ impl StreamSupervisor {
             ffmpeg: ffmpeg.to_path_buf(),
             encoder: rec_cfg.encoder,
             pix_fmt,
-            stream_cfg: stream_cfg.clone(),
+            live_cfg,
             slots: slots_arc,
             delay_queue: Mutex::new(VecDeque::new()),
             started_at: Instant::now(),
@@ -603,11 +802,16 @@ impl StreamSupervisor {
         })
     }
 
+    /// Updates adaptive flags/caps live without tearing down an active stream.
+    pub fn update_live_config(&self, next: StreamConfig) {
+        *self.live_cfg.lock() = next;
+    }
+
     pub fn push_video_frame(&self, is_portrait_frame: bool, frame: Vec<u8>) {
         if self.stop_flag.load(Ordering::Relaxed) {
             return;
         }
-        let delay_secs = self.stream_cfg.stream_delay_secs;
+        let delay_secs = self.live_cfg.lock().stream_delay_secs;
         if delay_secs > 0 {
             let release_at = Instant::now() + Duration::from_secs(u64::from(delay_secs));
             let mut q = self.delay_queue.lock();
@@ -672,7 +876,11 @@ impl StreamSupervisor {
         let elapsed_secs = self.started_at.elapsed().as_secs_f64();
         let mut total_sent = 0u64;
         let mut total_dropped = 0u64;
+        let live_snap = self.live_cfg.lock().clone();
         let mut active_bitrate = 0u32;
+        let mut active_w = 0u32;
+        let mut active_h = 0u32;
+        let mut scaled_down = false;
         let mut last_error = None;
         let mut target_statuses = Vec::new();
 
@@ -691,7 +899,25 @@ impl StreamSupervisor {
             let s_drop = slot.cumulative_dropped.load(Ordering::Relaxed) + drop_now;
             total_sent += s_sent;
             total_dropped += s_drop;
-            active_bitrate = slot.bitrate_kbps;
+            let cur_br = slot.active_bitrate_kbps.load(Ordering::Relaxed);
+            let cur_w = slot.active_out_width.load(Ordering::Relaxed);
+            let cur_h = slot.active_out_height.load(Ordering::Relaxed);
+            active_bitrate = cur_br;
+            active_w = cur_w;
+            active_h = cur_h;
+            let has_per_target_br =
+                slot.targets.first().and_then(|t| t.video_bitrate_kbps).is_some();
+            let eff_base_br = if !has_per_target_br && live_snap.max_bitrate_kbps > 0 {
+                live_snap.max_bitrate_kbps.clamp(500, 25_000)
+            } else {
+                slot.base_bitrate_kbps
+            };
+            let (eff_w, eff_h) = live_snap
+                .stream_output_size
+                .dimensions_for(slot.src_width, slot.src_height);
+            if cur_br < eff_base_br || cur_w < eff_w || cur_h < eff_h {
+                scaled_down = true;
+            }
             if err_now.is_some() {
                 last_error = err_now.clone();
             }
@@ -706,7 +932,9 @@ impl StreamSupervisor {
                     reconnecting,
                     reconnect_attempts: attempts,
                     dropped_frames: s_drop,
-                    current_bitrate_kbps: slot.bitrate_kbps,
+                    current_bitrate_kbps: cur_br,
+                    current_output_width: cur_w,
+                    current_output_height: cur_h,
                     last_error: err_now.clone(),
                 });
             }
@@ -718,7 +946,7 @@ impl StreamSupervisor {
             0.0
         };
 
-        let _ = (&self.ffmpeg, &self.encoder, self.pix_fmt, &self.stream_cfg);
+        let _ = (&self.ffmpeg, &self.encoder, self.pix_fmt, &self.live_cfg);
 
         StreamStats {
             is_streaming: !self.stop_flag.load(Ordering::Relaxed),
@@ -727,6 +955,9 @@ impl StreamSupervisor {
             frames_dropped: total_dropped,
             current_fps,
             active_bitrate_kbps: active_bitrate,
+            active_output_width: active_w,
+            active_output_height: active_h,
+            auto_scaled_down: scaled_down,
             target_statuses,
             last_error,
         }
@@ -763,11 +994,24 @@ fn run_supervisor_monitor(
     ffmpeg: PathBuf,
     encoder: VideoEncoderKind,
     pix_fmt: InputPixelFormat,
-    stream_cfg: StreamConfig,
+    live_cfg: Arc<Mutex<StreamConfig>>,
 ) {
-    let mut dynamic_bitrates: Vec<u32> = slots.iter().map(|s| s.bitrate_kbps).collect();
+    let mut dynamic_bitrates: Vec<u32> = slots
+        .iter()
+        .map(|s| s.active_bitrate_kbps.load(Ordering::Relaxed))
+        .collect();
+    let mut dynamic_sizes: Vec<(u32, u32)> = slots
+        .iter()
+        .map(|s| {
+            (
+                s.active_out_width.load(Ordering::Relaxed),
+                s.active_out_height.load(Ordering::Relaxed),
+            )
+        })
+        .collect();
     let mut prev_sent: Vec<u64> = vec![0; slots.len()];
     let mut prev_drop: Vec<u64> = vec![0; slots.len()];
+    let mut clean_windows: Vec<u32> = vec![0; slots.len()];
     let mut last_check = Instant::now();
 
     while !stop_flag.load(Ordering::Relaxed) {
@@ -776,6 +1020,7 @@ fn run_supervisor_monitor(
             break;
         }
 
+        let stream_cfg = live_cfg.lock().clone();
         let check_congestion = last_check.elapsed() >= Duration::from_secs(4);
         if check_congestion {
             last_check = Instant::now();
@@ -794,24 +1039,68 @@ fn run_supervisor_monitor(
                         slot.cumulative_dropped
                             .fetch_add(st.frames_dropped(), Ordering::Relaxed);
                         died = true;
-                    } else if check_congestion && stream_cfg.dynamic_bitrate {
+                    } else if check_congestion
+                        && (stream_cfg.dynamic_bitrate || stream_cfg.auto_stream_size)
+                    {
                         let s_now = st.frames_sent();
                         let d_now = st.frames_dropped();
                         let ds = s_now.saturating_sub(prev_sent[idx]);
                         let dd = d_now.saturating_sub(prev_drop[idx]);
                         prev_sent[idx] = s_now;
                         prev_drop[idx] = d_now;
-                        if dd > 8 && (ds + dd) > 0 && (dd * 100 / (ds + dd)) >= 15 {
-                            let next_br = ((dynamic_bitrates[idx] as f32 * 0.75) as u32)
-                                .max(stream_cfg.min_bitrate_kbps);
-                            if next_br < dynamic_bitrates[idx] {
-                                warn!(
-                                    "Dynamic bitrate scaling down {} -> {} kbps due to drops",
-                                    dynamic_bitrates[idx], next_br
-                                );
-                                dynamic_bitrates[idx] = next_br;
-                                congested_restart = true;
-                            }
+                        let drop_pct = if (ds + dd) > 0 {
+                            (dd * 100) / (ds + dd)
+                        } else {
+                            0
+                        };
+                        if drop_pct >= 15 && dd > 8 {
+                            clean_windows[idx] = 0;
+                        } else if drop_pct <= 2 && ds > 0 {
+                            clean_windows[idx] = clean_windows[idx].saturating_add(1);
+                        } else {
+                            clean_windows[idx] = 0;
+                        }
+
+                        let has_per_target_br =
+                            slot.targets.first().and_then(|t| t.video_bitrate_kbps).is_some();
+                        let eff_base_br = if !has_per_target_br && stream_cfg.max_bitrate_kbps > 0 {
+                            stream_cfg.max_bitrate_kbps.clamp(500, 25_000)
+                        } else {
+                            slot.base_bitrate_kbps
+                        };
+                        let (eff_base_w, eff_base_h) = stream_cfg
+                            .stream_output_size
+                            .dimensions_for(slot.src_width, slot.src_height);
+
+                        if let Some((next_br, next_w, next_h)) = compute_adaptive_stream_step(
+                            eff_base_w,
+                            eff_base_h,
+                            eff_base_br,
+                            dynamic_bitrates[idx],
+                            dynamic_sizes[idx].0,
+                            dynamic_sizes[idx].1,
+                            stream_cfg.min_bitrate_kbps,
+                            stream_cfg.dynamic_bitrate,
+                            stream_cfg.auto_stream_size,
+                            if dd > 8 { drop_pct } else { drop_pct.min(14) },
+                            clean_windows[idx],
+                        ) {
+                            warn!(
+                                "Adaptive stream scaling {} kbps ({}x{}) -> {} kbps ({}x{})",
+                                dynamic_bitrates[idx],
+                                dynamic_sizes[idx].0,
+                                dynamic_sizes[idx].1,
+                                next_br,
+                                next_w,
+                                next_h
+                            );
+                            dynamic_bitrates[idx] = next_br;
+                            dynamic_sizes[idx] = (next_w, next_h);
+                            slot.active_bitrate_kbps.store(next_br, Ordering::Relaxed);
+                            slot.active_out_width.store(next_w, Ordering::Relaxed);
+                            slot.active_out_height.store(next_h, Ordering::Relaxed);
+                            clean_windows[idx] = 0;
+                            congested_restart = true;
                         }
                     }
                 }
@@ -839,11 +1128,13 @@ fn run_supervisor_monitor(
                     return;
                 }
 
-                match FfmpegStreamer::start(
+                match FfmpegStreamer::start_scaled(
                     &ffmpeg,
                     encoder,
-                    slot.width,
-                    slot.height,
+                    slot.src_width,
+                    slot.src_height,
+                    dynamic_sizes[idx].0,
+                    dynamic_sizes[idx].1,
                     slot.fps,
                     dynamic_bitrates[idx],
                     slot.audio_bitrate_kbps,
@@ -864,5 +1155,80 @@ fn run_supervisor_monitor(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_stream_respects_on_off_and_recovers() {
+        // Strict OFF: neither bitrate nor size moves even at 40% drops
+        assert_eq!(
+            compute_adaptive_stream_step(
+                1920, 1080, 6000, 6000, 1920, 1080, 1500, false, false, 40, 0
+            ),
+            None
+        );
+
+        // Both ON: steps down bitrate + size cleanly on congestion
+        let step1 = compute_adaptive_stream_step(
+            1920, 1080, 4800, 4800, 1920, 1080, 1500, true, true, 25, 0,
+        )
+        .expect("step down");
+        assert_eq!(step1, (3600, 1280, 720));
+
+        // Only Auto Size ON (Auto Bitrate OFF): drops resolution stepwise without altering bitrate
+        let size_only = compute_adaptive_stream_step(
+            1080, 1920, 5000, 5000, 1080, 1920, 1500, false, true, 20, 0,
+        )
+        .expect("portrait size-only step down");
+        assert_eq!(size_only, (5000, 720, 1280));
+
+        // Anti-reconnect hysteresis: 4 clean windows should NOT reconnect yet
+        assert_eq!(
+            compute_adaptive_stream_step(
+                1920, 1080, 4800, 3600, 1280, 720, 1500, true, true, 0, 4,
+            ),
+            None
+        );
+
+        // Sustained clean recovery (>= 12 windows) restores target bitrate and resolution
+        let rec = compute_adaptive_stream_step(
+            1920, 1080, 4800, 3600, 1280, 720, 1500, true, true, 0, 12,
+        )
+        .expect("clean recovery");
+        assert_eq!(rec, (4800, 1920, 1080));
+    }
+
+    #[test]
+    fn scaled_ffmpeg_args_injects_scale_filter_when_needed() {
+        let tgt = vec![StreamTarget {
+            id: "yt".into(),
+            name: "YouTube".into(),
+            platform: "YouTube".into(),
+            protocol: StreamProtocol::Rtmp,
+            ingest_url: "rtmp://example.com/live".into(),
+            stream_key: "k".into(),
+            enabled: true,
+            canvas_target: StreamCanvasTarget::Primary16x9,
+            video_bitrate_kbps: None,
+        }];
+        let args = build_stream_ffmpeg_args(
+            VideoEncoderKind::X264,
+            1920,
+            1080,
+            1280,
+            720,
+            60,
+            3000,
+            128,
+            InputPixelFormat::Nv12,
+            "pipe",
+            &tgt,
+        )
+        .expect("args");
+        assert!(args.windows(2).any(|w| w == ["-vf", "scale=1280:720:flags=fast_bilinear"]));
     }
 }

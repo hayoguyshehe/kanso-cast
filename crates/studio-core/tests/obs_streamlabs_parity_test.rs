@@ -690,3 +690,125 @@ fn test_kanso_island_on_off_notes_timer_and_copilot_actions() {
         let _ = c.set_island_enabled(false);
     }
 }
+
+#[test]
+fn test_beginner_toolkit_auto_stream_size_and_mobile_webcam() {
+    let (_lock, guard) = ControllerGuard::acquire();
+    let c = &guard.ctrl;
+
+    // 1. Auto Bitrate & Auto Stream Size (ON/OFF + custom max/size persistence).
+    let mut sc = c.stream_config();
+    sc.dynamic_bitrate = true;
+    sc.auto_stream_size = true;
+    sc.max_bitrate_kbps = 4500;
+    sc.stream_output_size = core_types::StreamOutputSize::P720;
+    c.update_stream_config(sc).expect("update auto stream config");
+
+    let saved = c.stream_config();
+    assert!(saved.dynamic_bitrate);
+    assert!(saved.auto_stream_size);
+    assert_eq!(saved.max_bitrate_kbps, 4500);
+    assert_eq!(saved.stream_output_size, core_types::StreamOutputSize::P720);
+    assert_eq!(
+        core_types::StreamOutputSize::P720.dimensions_for(1920, 1080),
+        (1280, 720)
+    );
+    assert_eq!(
+        core_types::StreamOutputSize::P540.dimensions_for(1080, 1920),
+        (540, 960)
+    );
+
+    let mut manual = saved;
+    manual.dynamic_bitrate = false;
+    manual.auto_stream_size = false;
+    manual.stream_output_size = core_types::StreamOutputSize::P540;
+    c.update_stream_config(manual)
+        .expect("turn off auto bitrate and auto size");
+    let after_off = c.stream_config();
+    assert!(!after_off.dynamic_bitrate);
+    assert!(!after_off.auto_stream_size);
+    assert_eq!(
+        after_off.stream_output_size,
+        core_types::StreamOutputSize::P540
+    );
+
+    // 2. Beginner audio auto-balance, echo detection & pre-flight check.
+    let _msg = c.apply_beginner_audio_balance();
+    assert!(
+        !c.has_echo_risk(),
+        "auto-balance should disable mic speaker monitoring"
+    );
+    let channels = c.audio_channels();
+    for ch in channels.iter().filter(|ch| {
+        matches!(ch.source_kind, core_types::AudioSourceKind::Microphone)
+            || ch.id.to_ascii_lowercase().contains("mic")
+    }) {
+        assert!(ch.dsp.noise_suppression);
+        assert!(ch.dsp.limiter_enabled);
+        assert!(!ch.dsp.monitor_enabled);
+        assert_eq!(ch.dsp.enhance.preset, "Podcast");
+    }
+    let report = c.run_preflight_check(false);
+    assert!(!report.echo_risk);
+    assert!(report.recommended_bitrate_kbps >= 1500);
+    c.apply_preflight_recommendations(3500, core_types::StreamOutputSize::P720, true)
+        .expect("apply preflight recommendations");
+    let applied = c.stream_config();
+    assert!(applied.dynamic_bitrate && applied.auto_stream_size);
+    assert_eq!(applied.max_bitrate_kbps, 3500);
+    assert_eq!(applied.stream_output_size, core_types::StreamOutputSize::P720);
+
+    // 3. 1-click Starter Scene Pack (replaces scenes with 5 scenes) + Ctrl+Z undo + capture check.
+    let orig_count = c.scenes().len();
+    let created = c
+        .apply_starter_scene_pack(studio_core::controller::StarterScenePackKind::GamingPc)
+        .expect("apply gaming starter pack");
+    assert_eq!(created, 5);
+    assert_eq!(c.scenes().len(), 5);
+    c.stop_capture();
+    let intro_id = c.scenes()[0].id.clone();
+    c.set_active_scene(&intro_id);
+    assert!(
+        !c.run_preflight_check(false).has_capture_source,
+        "ColorBackdrop/Text-only intro scene should not count as visual capture source"
+    );
+    assert!(c.undo(), "starter scene pack should be undoable");
+    assert_eq!(c.scenes().len(), orig_count);
+
+    // 4. Local Donation Alert Setup & Simulator.
+    assert!(
+        c.setup_donation_alert_url("Saweria", "javascript:bad()")
+            .is_err()
+    );
+    let alert_msg = c
+        .setup_donation_alert_url(
+            "Saweria",
+            "http://127.0.0.1:9/widgets/alert?streamKey=test",
+        )
+        .expect("setup local donation overlay");
+    assert!(alert_msg.contains("Saweria"));
+    c.simulate_test_donation_alert("Andi", "Rp25.000", "Semangat live!");
+
+    // 5. Mobile Phone as Webcam (Wired USB ADB URL & Wireless Wi-Fi QR + PiP layer ID).
+    let layer_id = c
+        .add_mobile_webcam_layer(false)
+        .expect("add wireless/usb mobile webcam layer");
+    assert!(layer_id.starts_with("mobcam-"), "expected layer ID, got {layer_id}");
+    let same_id = c
+        .add_mobile_webcam_layer(false)
+        .expect("re-adding returns same layer ID");
+    assert_eq!(layer_id, same_id);
+    assert!(c.is_module_installed("mod.cast-device"));
+    let (lan_url, usb_url, qr_opt) = c
+        .cast_webcam_urls()
+        .expect("cast webcam urls available");
+    assert!(lan_url.contains("mode=webcam"));
+    assert!(usb_url.starts_with("http://127.0.0.1:"));
+    assert!(qr_opt.is_some());
+
+    let lan_layer_id = c
+        .add_mobile_webcam_layer(true)
+        .expect("add network LAN camera layer");
+    assert!(lan_layer_id.starts_with("mobcam-"));
+    c.cast_stop_usb_webcam();
+}

@@ -331,9 +331,9 @@ pub fn builtin_module_catalog() -> Vec<ModuleDescriptor> {
         },
         ModuleDescriptor {
             id: "mod.cast-device".to_string(),
-            name: "Cast Device (Wireless & Wired)".to_string(),
+            name: "Mobile Webcam & Cast Device (Wired USB & Wireless)".to_string(),
             category: ModuleCategory::Remote,
-            summary: "Mirror phone/tablet wirelessly via browser QR, pull LAN SRT/RTSP streams, or mirror wired Android USB via optional ADB/scrcpy.".to_string(),
+            summary: "Turn any phone into a wired USB (ADB reverse / scrcpy camera) or wireless Wi-Fi webcam/screen cast (QR or DroidCam/IP Webcam pull).".to_string(),
             install_state: ModuleInstallState::NotInstalled,
             disk_bytes: 0,
             runtime_assets: vec![RuntimeAssetDescriptor {

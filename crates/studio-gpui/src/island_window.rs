@@ -14,7 +14,9 @@ use kanso_modules::{
 };
 use studio_core::controller::StudioController;
 
-use crate::components::{badge_chip, led_vu_meter_sized, pill_button, pill_icon_button};
+use crate::components::{
+    badge_chip, led_vu_meter_sized, pill_button, pill_icon_button, with_tooltip,
+};
 use crate::icons::{self, ph_icon};
 use crate::input::{InputStore, render_generic_text_input};
 use crate::theme::{ThemeTokens, with_alpha};
@@ -875,16 +877,25 @@ impl KansoIslandView {
                         .items_center()
                         .gap_1p5()
                         .child(
-                            pill_icon_button(
-                                SharedString::from(format!("isl-nt-tog-{ni}")),
+                            with_tooltip(
+                                pill_icon_button(
+                                    SharedString::from(format!("isl-nt-tog-{ni}")),
+                                    t,
+                                    icons::CHECK,
+                                    "",
+                                    note.done,
+                                    t.ok,
+                                )
+                                .px_1p5()
+                                .py_0p5(),
+                                if note.done {
+                                    "Tandai catatan belum selesai"
+                                } else {
+                                    "Tandai catatan selesai"
+                                },
+                                None,
                                 t,
-                                icons::CHECK,
-                                "",
-                                note.done,
-                                t.ok,
                             )
-                            .px_1p5()
-                            .py_0p5()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.controller.island_toggle_note(&id_toggle);
                                 cx.notify();
@@ -900,16 +911,21 @@ impl KansoIslandView {
                                 .child(note.text),
                         )
                         .child(
-                            pill_icon_button(
-                                SharedString::from(format!("isl-nt-del-{ni}")),
+                            with_tooltip(
+                                pill_icon_button(
+                                    SharedString::from(format!("isl-nt-del-{ni}")),
+                                    t,
+                                    icons::TRASH,
+                                    "",
+                                    false,
+                                    t.danger,
+                                )
+                                .px_1p5()
+                                .py_0p5(),
+                                "Hapus catatan ini",
+                                None,
                                 t,
-                                icons::TRASH,
-                                "",
-                                false,
-                                t.danger,
                             )
-                            .px_1p5()
-                            .py_0p5()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.controller.island_delete_note(&id_del);
                                 cx.notify();
@@ -1106,16 +1122,25 @@ impl gpui::Render for KansoIslandView {
                             .child(led_vu_meter_sized(mic_rms, mic_peak, mic_muted, 8, 6.0, &t)),
                     )
                     .child(
-                        pill_icon_button(
-                            "isl-cmp-mic",
+                        with_tooltip(
+                            pill_icon_button(
+                                "isl-cmp-mic",
+                                &t,
+                                icons::MICROPHONE,
+                                "",
+                                mic_muted,
+                                t.danger,
+                            )
+                            .px_1p5()
+                            .py_0p5(),
+                            if mic_muted {
+                                "Aktifkan Mikrofon"
+                            } else {
+                                "Bisukan Mikrofon"
+                            },
+                            None,
                             &t,
-                            icons::MICROPHONE,
-                            "",
-                            mic_muted,
-                            t.danger,
                         )
-                        .px_1p5()
-                        .py_0p5()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.run_action_now(
@@ -1204,14 +1229,19 @@ impl gpui::Render for KansoIslandView {
                         )
                     })
                     .child(
-                        pill_icon_button("isl-al-exp", &t, icons::CARET_DOWN, "", false, t.accent)
-                            .px_1p5()
-                            .py_0p5()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.expanded = true;
-                                this.transient_banner = None;
-                                cx.notify();
-                            })),
+                        with_tooltip(
+                            pill_icon_button("isl-al-exp", &t, icons::CARET_DOWN, "", false, t.accent)
+                                .px_1p5()
+                                .py_0p5(),
+                            "Buka panel Kanso Island",
+                            None,
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.expanded = true;
+                            this.transient_banner = None;
+                            cx.notify();
+                        })),
                     )
                     .into_any_element()
             }
@@ -1275,16 +1305,21 @@ impl gpui::Render for KansoIslandView {
                                 })),
                             )
                             .child(
-                                pill_icon_button(
-                                    "isl-collapse",
+                                with_tooltip(
+                                    pill_icon_button(
+                                        "isl-collapse",
+                                        &t,
+                                        icons::CARET_UP,
+                                        "",
+                                        false,
+                                        t.accent,
+                                    )
+                                    .px_1p5()
+                                    .py_0p5(),
+                                    "Ciutkan ke bilah ringkas",
+                                    None,
                                     &t,
-                                    icons::CARET_UP,
-                                    "",
-                                    false,
-                                    t.accent,
                                 )
-                                .px_1p5()
-                                .py_0p5()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.expanded = false;
                                     cx.notify();
