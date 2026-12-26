@@ -950,10 +950,10 @@ pub fn render_source_add_popover(
         .gap_1()
         .child(
             pill_icon_button(
-                "add-src-templates-19",
+                "add-src-templates-20",
                 t,
                 icons::SPARKLE,
-                "Template Overlay (19 Gratis)",
+                "Template Overlay (20 Gratis)",
                 true,
                 t.accent2,
             )

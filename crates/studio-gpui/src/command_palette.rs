@@ -7,6 +7,7 @@ use crate::icons::{self, ph_icon};
 use crate::input::render_text_input;
 use crate::live_dock::{LayoutPreset, WorkspaceMode};
 use crate::popouts::{open_live_feed_popout, open_projector_popout};
+use crate::sakuga_vfx::SakugaFxKind;
 use crate::theme::{ThemeTokens, hsla_rgb};
 
 #[derive(Debug, Clone)]
@@ -51,6 +52,7 @@ pub enum PaletteAction {
     ApplyAutoAudioBalance,
     ToggleAutoStreamSize,
     AddMobileWebcam,
+    ToggleSakugaVfx,
 }
 
 #[derive(Debug, Clone)]
@@ -404,11 +406,18 @@ pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
             action: PaletteAction::AddMobileWebcam,
         },
         PaletteCommand {
-            id: "tab-tpl-19".into(),
+            id: "tab-tpl-20".into(),
             category: "Panel",
-            title: "Buka 19 Template Overlay Broadcast Gratis (Bisa Diedit)".into(),
+            title: "Buka 20 Template Overlay Broadcast Gratis (Bisa Diedit)".into(),
             shortcut: "",
             action: PaletteAction::OpenOverlayTemplates,
+        },
+        PaletteCommand {
+            id: "sakuga-vfx-toggle".into(),
+            category: "Tema",
+            title: "Toggle Efek Animasi Sakuga VFX (ON / OFF)".into(),
+            shortcut: "",
+            action: PaletteAction::ToggleSakugaVfx,
         },
         PaletteCommand {
             id: "opt".into(),
@@ -554,13 +563,21 @@ pub fn execute_action(
             }
         }
         PaletteAction::ToggleRecord => {
-            let res = if app.controller.recording_stats().is_recording {
-                app.controller.stop_recording()
-            } else {
+            let starting = !app.controller.recording_stats().is_recording;
+            let res = if starting {
                 app.controller.start_recording()
+            } else {
+                app.controller.stop_recording()
             };
-            if let Err(err) = res {
-                app.status_toast = Some((false, err.to_string()));
+            match res {
+                Ok(()) => {
+                    if starting {
+                        app.trigger_sakuga_fx(SakugaFxKind::Don);
+                    }
+                }
+                Err(err) => {
+                    app.status_toast = Some((false, err.to_string()));
+                }
             }
         }
         PaletteAction::TogglePauseRecord => {
@@ -583,6 +600,7 @@ pub fn execute_action(
         }
         PaletteAction::SaveReplay => match app.controller.save_replay_clip() {
             Ok(p) => {
+                app.trigger_sakuga_fx(SakugaFxKind::Don);
                 app.status_toast = Some((true, format!("Klip tersimpan: {}", p.display())));
             }
             Err(err) => app.status_toast = Some((false, err.to_string())),
@@ -605,6 +623,7 @@ pub fn execute_action(
                 app.controller.set_studio_mode(true);
             }
             app.controller.transition_preview_to_program();
+            app.trigger_sakuga_fx(SakugaFxKind::Shun);
         }
         PaletteAction::ToggleFocusMode => {
             app.focus_mode = !app.focus_mode;
@@ -646,6 +665,7 @@ pub fn execute_action(
             } else {
                 app.controller.set_active_scene(&id);
             }
+            app.trigger_sakuga_fx(SakugaFxKind::Shun);
         }
         PaletteAction::AddScene => {
             let n = app.controller.scenes().len() + 1;
@@ -721,6 +741,7 @@ pub fn execute_action(
         PaletteAction::ApplyTheme(name) => {
             if let Some(th) = builtin_themes().into_iter().find(|t| t.name == name) {
                 app.controller.set_theme(th);
+                app.trigger_sakuga_fx(SakugaFxKind::Kira);
             }
         }
         PaletteAction::OpenLiveFeedPopout => {
@@ -768,6 +789,7 @@ pub fn execute_action(
         }
         PaletteAction::ApplyAutoAudioBalance => {
             let msg = app.controller.apply_beginner_audio_balance();
+            app.trigger_sakuga_fx(SakugaFxKind::Zubaan);
             app.status_toast = Some((true, msg));
         }
         PaletteAction::ToggleAutoStreamSize => {
@@ -791,6 +813,9 @@ pub fn execute_action(
                 }
                 Err(err) => app.status_toast = Some((false, err.to_string())),
             }
+        }
+        PaletteAction::ToggleSakugaVfx => {
+            app.toggle_sakuga_vfx();
         }
     }
 }

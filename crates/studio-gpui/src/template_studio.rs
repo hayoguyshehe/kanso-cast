@@ -784,7 +784,7 @@ pub fn render_template_gallery_modal(
                                         .text_color(t.text)
                                         .child("Galeri Template Broadcast"),
                                 )
-                                .child(badge_chip(t, "19 Gratis • Editable", t.ok, true)),
+                                .child(badge_chip(t, "20 Gratis • Editable", t.ok, true)),
                         )
                         .child(
                             div()
@@ -1300,7 +1300,7 @@ pub fn render_overlay_builder(
                             .text_color(t.text)
                             .child("Belum ada overlay aktif"),
                     )
-                    .child(badge_chip(t, "19 Gratis", t.accent2, false)),
+                    .child(badge_chip(t, "20 Gratis", t.accent2, false)),
             )
             .child(
                 div()
@@ -1313,7 +1313,7 @@ pub fn render_overlay_builder(
                     "ovl-open-full-gallery",
                     t,
                     icons::SPARKLE,
-                    "Jelajahi 19 Template",
+                    "Jelajahi 20 Template",
                     t.accent2,
                 )
                 .w_full()
@@ -1904,7 +1904,7 @@ fn render_dock_tab_edit_aktif(
                 div()
                     .text_size(px(10.5))
                     .text_color(t.muted)
-                    .child("Pilih salah satu dari 19 template gratis untuk langsung mengedit teks, warna, & posisi di sini."),
+                    .child("Pilih salah satu dari 20 template gratis untuk langsung mengedit teks, warna, & posisi di sini."),
             )
             .child(
                 div()
@@ -1917,7 +1917,7 @@ fn render_dock_tab_edit_aktif(
                             "ovl-empty-gallery",
                             t,
                             icons::SPARKLE,
-                            "Pilih Template (19)",
+                            "Pilih Template (20)",
                             t.accent2,
                         )
                         .flex_1()

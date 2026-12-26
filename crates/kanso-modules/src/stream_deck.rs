@@ -392,46 +392,241 @@ fn render_deck_html(buttons: &[DeckButton], pair_token: &str) -> String {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <title>KansoCast — Extended Stream Deck</title>
 <style>
-  :root {{ color-scheme: dark; }}
-  body {{ margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b0e14; color:#f1f5f9; padding:16px; }}
-  header {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }}
-  .badge {{ font-size:12px; padding:4px 10px; border-radius:999px; background:#111622; border:1px solid #263147; color:#22d3ee; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(135px,1fr)); gap:12px; }}
-  button.pad {{
-    aspect-ratio:1/0.85; border-radius:14px; border:2px solid var(--c);
-    background:#131826; color:#f8fafc; font-weight:700; font-size:15px;
-    cursor:pointer; box-shadow:0 4px 16px rgba(0,0,0,0.4); transition:transform .08s, background .15s;
+  :root {{
+    color-scheme: light;
+    --sd-bg: #f4f2ff;
+    --sd-card: #ffffff;
+    --sd-ink: #1d1a4a;
+    --sd-muted: #666094;
+    --sd-soft: #b8b3ff;
+    --sd-acc: #ff5fa8;
+    --sd-bw: 3px;
+    --sd-r: 15px;
+    --sd-sh: 5px 6px 0 var(--sd-soft);
   }}
-  button.pad:active {{ transform:scale(0.95); background:var(--c); color:#0b0e14; }}
+  body.th-ink {{
+    --sd-bg: #f2f3f7;
+    --sd-card: #ffffff;
+    --sd-ink: #111118;
+    --sd-muted: #666875;
+    --sd-soft: #cfd2dc;
+    --sd-acc: #ff5fa8;
+  }}
+  body.th-dark {{
+    color-scheme: dark;
+    --sd-bg: #0b0e14;
+    --sd-card: #131826;
+    --sd-ink: #f1f5f9;
+    --sd-muted: #94a3b8;
+    --sd-soft: rgba(0, 0, 0, 0.45);
+    --sd-acc: #22d3ee;
+    --sd-bw: 2px;
+    --sd-r: 14px;
+    --sd-sh: 0 4px 16px rgba(0, 0, 0, 0.4);
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0; font-family: system-ui, -apple-system, sans-serif;
+    background: var(--sd-bg); color: var(--sd-ink); padding: 16px;
+    user-select: none; -webkit-tap-highlight-color: transparent;
+  }}
+  header {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; }}
+  .hdr-ctrl {{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }}
+  .badge, button.ctrl-pill {{
+    font-size:12px; font-weight:800; padding:5px 11px; border-radius:999px;
+    background:var(--sd-card); border:2px solid var(--sd-ink); color:var(--sd-ink);
+    box-shadow: 2px 3px 0 var(--sd-soft); cursor:pointer;
+  }}
+  button.ctrl-pill.on {{ background:var(--sd-acc); color:#fff; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(135px,1fr)); gap:14px; }}
+  button.pad {{
+    position:relative; aspect-ratio:1/0.86; border-radius:var(--sd-r);
+    border:var(--sd-bw) solid var(--sd-ink); background:var(--sd-card); color:var(--sd-ink);
+    font-weight:800; font-size:15px; cursor:pointer;
+    box-shadow:var(--sd-sh); transition:transform .09s cubic-bezier(.34,1.56,.64,1);
+    overflow:hidden; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+  }}
+  button.pad .accent-dot {{
+    width:28px; height:6px; border-radius:999px; background:var(--c, var(--sd-acc));
+    border:1.5px solid var(--sd-ink);
+  }}
+  button.pad .hold-hint {{ font-size:10px; font-weight:700; color:var(--sd-muted); }}
+  button.pad .hold-bar {{
+    position:absolute; left:0; right:0; bottom:0; height:6px; background:var(--sd-acc);
+    transform-origin:left center; transform:scaleX(0); transition:none;
+  }}
+  button.pad.pop {{ transform:scale(0.92); }}
+  button.pad.holding {{ transform:scale(0.95); }}
+  canvas.sakuga-fx {{ position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:9999; }}
 </style>
 </head>
 <body>
 <header>
   <strong>KANSOCAST STREAM DECK</strong>
-  <span class="badge" id="status">Connecting...</span>
+  <div class="hdr-ctrl">
+    <button class="ctrl-pill" id="btn-theme" type="button">Sakuga Paper</button>
+    <button class="ctrl-pill on" id="btn-vfx" type="button">VFX: ON</button>
+    <span class="badge" id="status">Connecting...</span>
+  </div>
 </header>
 <div class="grid" id="grid"></div>
+<canvas class="sakuga-fx" id="sakugaFx"></canvas>
 <script>
 const initialButtons = {btns_json};
 const pairToken = {tok_json};
 let ws = null;
 const statusEl = document.getElementById('status');
 const gridEl = document.getElementById('grid');
+const themeBtn = document.getElementById('btn-theme');
+const vfxBtn = document.getElementById('btn-vfx');
+const fxCanvas = document.getElementById('sakugaFx');
+const fxCtx = fxCanvas.getContext('2d');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const THEMES = [
+  {{ id: 'paper', cls: '', label: 'Sakuga Paper' }},
+  {{ id: 'ink', cls: 'th-ink', label: 'Manga Ink' }},
+  {{ id: 'dark', cls: 'th-dark', label: 'Studio Dark' }},
+];
+let themeIdx = Math.max(0, THEMES.findIndex(t => t.id === (localStorage.getItem('kanso.deck.theme') || 'paper')));
+let vfxEnabled = !reduceMotion && localStorage.getItem('kanso.deck.vfx') !== '0';
+
+function applyDeckTheme() {{
+  const t = THEMES[themeIdx] || THEMES[0];
+  document.body.className = t.cls;
+  themeBtn.textContent = t.label;
+  localStorage.setItem('kanso.deck.theme', t.id);
+  vfxBtn.textContent = vfxEnabled ? 'VFX: ON' : 'VFX: OFF';
+  vfxBtn.classList.toggle('on', vfxEnabled);
+  localStorage.setItem('kanso.deck.vfx', vfxEnabled ? '1' : '0');
+}}
+themeBtn.onclick = () => {{ themeIdx = (themeIdx + 1) % THEMES.length; applyDeckTheme(); }};
+vfxBtn.onclick = () => {{ vfxEnabled = !vfxEnabled; applyDeckTheme(); }};
+applyDeckTheme();
+
+function resizeFx() {{
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  fxCanvas.width = innerWidth * dpr; fxCanvas.height = innerHeight * dpr;
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}}
+resizeFx(); addEventListener('resize', resizeFx);
+
+const bursts = [];
+function sfxFor(id) {{
+  if (id === 'deck-live') return 'ズバァン!!';
+  if (id === 'deck-rec' || id === 'deck-replay') return 'ドン!';
+  if (id.includes('scene')) return 'シュンッ!';
+  if (id.includes('joy')) return 'キラッ!';
+  return 'カチッ!';
+}}
+function spawnSakuga(el, labelText, mega) {{
+  if (!vfxEnabled) return;
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const cs = getComputedStyle(document.body);
+  const ink = cs.getPropertyValue('--sd-ink').trim() || '#1d1a4a';
+  const shade = cs.getPropertyValue('--sd-soft').trim() || '#b8b3ff';
+  const acc = cs.getPropertyValue('--sd-acc').trim() || '#ff5fa8';
+  const card = cs.getPropertyValue('--sd-card').trim() || '#ffffff';
+  const t0 = performance.now();
+  const parts = [];
+  const cnt = mega ? 12 : 7;
+  for (let i = 0; i < cnt; i++) {{
+    const a = (Math.PI * 2 * i) / cnt + Math.random() * 0.4;
+    const sp = (mega ? 160 : 105) + Math.random() * 80;
+    parts.push({{ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, s: 6 + Math.random() * 7, pink: i % 2 === 1 }});
+  }}
+  bursts.push({{ cx, cy, t0, dur: mega ? 560 : 420, labelText, parts, ink, shade, acc, card }});
+}}
+(function loop(ts) {{
+  requestAnimationFrame(loop);
+  fxCtx.clearRect(0, 0, innerWidth, innerHeight);
+  for (let i = bursts.length - 1; i >= 0; i--) {{
+    const b = bursts[i], u = (ts - b.t0) / b.dur;
+    if (u >= 1) {{ bursts.splice(i, 1); continue; }}
+    const e = 1 - Math.pow(1 - u, 3);
+    const al = u < 0.65 ? 1 : Math.max(0, (1 - u) / 0.35);
+    fxCtx.save(); fxCtx.globalAlpha = al;
+    fxCtx.lineWidth = Math.max(1.5, 3 * (1 - u));
+    fxCtx.strokeStyle = b.ink;
+    fxCtx.beginPath(); fxCtx.arc(b.cx, b.cy, 12 + e * 64, 0, Math.PI * 2); fxCtx.stroke();
+    for (const p of b.parts) {{
+      const px = b.cx + p.vx * e * 0.42, py = b.cy + p.vy * e * 0.42;
+      const sz = p.s * (1 - u * 0.5);
+      fxCtx.fillStyle = p.pink ? b.acc : b.card;
+      fxCtx.strokeStyle = b.ink; fxCtx.lineWidth = 1.8;
+      fxCtx.fillRect(px - sz/2, py - sz/2, sz, sz);
+      fxCtx.strokeRect(px - sz/2, py - sz/2, sz, sz);
+    }}
+    fxCtx.font = '900 18px system-ui, sans-serif'; fxCtx.textAlign = 'center';
+    fxCtx.lineWidth = 5; fxCtx.strokeStyle = b.ink; fxCtx.strokeText(b.labelText, b.cx, b.cy - 18 - e * 24);
+    fxCtx.fillStyle = b.card; fxCtx.fillText(b.labelText, b.cx, b.cy - 18 - e * 24);
+    fxCtx.restore();
+  }}
+}})();
+
+function fireAction(id) {{
+  if (ws && ws.readyState === 1) {{
+    ws.send(JSON.stringify({{ type: 'trigger', button_id: id }}));
+  }} else {{
+    fetch('/api/trigger/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(pairToken), {{ method: 'POST' }});
+  }}
+}}
 
 function render(btns) {{
   gridEl.innerHTML = '';
   for (const b of btns) {{
+    const isHoldLive = b.id === 'deck-live';
     const btn = document.createElement('button');
     btn.className = 'pad';
+    btn.type = 'button';
     btn.style.setProperty('--c', `rgb(${{b.color[0]}},${{b.color[1]}},${{b.color[2]}})`);
-    btn.textContent = b.label;
-    btn.onclick = () => {{
-      if (ws && ws.readyState === 1) {{
-        ws.send(JSON.stringify({{ type: 'trigger', button_id: b.id }}));
-      }} else {{
-        fetch('/api/trigger/' + encodeURIComponent(b.id) + '?token=' + encodeURIComponent(pairToken), {{ method: 'POST' }});
-      }}
-    }};
+
+    const dot = document.createElement('span'); dot.className = 'accent-dot';
+    const txt = document.createElement('span'); txt.textContent = b.label;
+    btn.appendChild(dot); btn.appendChild(txt);
+
+    if (isHoldLive) {{
+      const hint = document.createElement('span'); hint.className = 'hold-hint';
+      hint.textContent = 'Tahan 0.65d (ギギギ...)';
+      const bar = document.createElement('span'); bar.className = 'hold-bar';
+      btn.appendChild(hint); btn.appendChild(bar);
+      let holdTimer = null, rafId = 0, downAt = 0;
+      const cancelHold = () => {{
+        clearTimeout(holdTimer); holdTimer = null; cancelAnimationFrame(rafId);
+        btn.classList.remove('holding'); bar.style.transform = 'scaleX(0)';
+        hint.textContent = 'Tahan 0.65d (ギギギ...)';
+      }};
+      const stepHold = () => {{
+        if (!holdTimer) return;
+        const f = Math.min(1, (performance.now() - downAt) / 650);
+        bar.style.transform = `scaleX(${{f}})`;
+        hint.textContent = f > 0.5 ? 'ギギギ...' : 'Tahan...';
+        if (f < 1) rafId = requestAnimationFrame(stepHold);
+      }};
+      btn.onpointerdown = (ev) => {{
+        ev.preventDefault();
+        downAt = performance.now();
+        btn.classList.add('holding');
+        holdTimer = setTimeout(() => {{
+          holdTimer = null;
+          cancelHold();
+          spawnSakuga(btn, sfxFor(b.id), true);
+          fireAction(b.id);
+        }}, 650);
+        stepHold();
+      }};
+      btn.onpointerup = cancelHold;
+      btn.onpointerleave = cancelHold;
+      btn.onpointercancel = cancelHold;
+    }} else {{
+      btn.onclick = () => {{
+        btn.classList.add('pop');
+        setTimeout(() => btn.classList.remove('pop'), 110);
+        spawnSakuga(btn, sfxFor(b.id), b.id === 'deck-rec' || b.id === 'deck-replay');
+        fireAction(b.id);
+      }};
+    }}
     gridEl.appendChild(btn);
   }}
 }}
@@ -808,6 +1003,11 @@ mod tests {
             .read_to_string()
             .expect("read html");
         assert!(html.contains("KANSOCAST STREAM DECK"));
+        assert!(html.contains("Sakuga Paper"));
+        assert!(html.contains("Manga Ink"));
+        assert!(html.contains("Studio Dark"));
+        assert!(html.contains("sakuga-fx"));
+        assert!(html.contains("Tahan 0.65d"));
 
         let (mut ws, _resp) =
             tungstenite::connect(format!("ws://127.0.0.1:{port}/ws?token={tok}"))

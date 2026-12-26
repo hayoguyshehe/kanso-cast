@@ -43,6 +43,7 @@ use crate::modals::{
 };
 use crate::modules_ui::render_module_panel;
 use crate::popouts::open_projector_popout;
+use crate::sakuga_vfx::{SakugaFxKind, SakugaVfxState};
 use crate::theme::{SkinStyle, ThemeTokens, hsla_rgb, theme_style};
 
 pub struct KansoCastApp {
@@ -116,6 +117,7 @@ pub struct KansoCastApp {
     pub preflight_report: Option<PreFlightReport>,
     pub donation_provider: SharedString,
     pub recap_open: bool,
+    pub sakuga_vfx: SakugaVfxState,
 }
 
 impl KansoCastApp {
@@ -218,6 +220,7 @@ impl KansoCastApp {
             toast_can_undo: false,
             show_canvas_handles: persisted.show_canvas_handles,
             snap_enabled: persisted.snap_enabled,
+            sakuga_vfx: SakugaVfxState::new(persisted.sakuga_vfx_enabled),
             persisted_layout: persisted,
             persist_layout: live_refresh,
             merged_deck_tab: MergedDeckTab::Scenes,
@@ -296,6 +299,30 @@ impl KansoCastApp {
                 self.status_toast = Some((true, nudge));
             }
         }
+        self.sakuga_vfx.prune_expired();
+    }
+
+    pub fn trigger_sakuga_fx(&mut self, kind: SakugaFxKind) {
+        let is_sakuga = theme_style(&self.controller.active_theme().name) == SkinStyle::Sakuga;
+        self.sakuga_vfx.spawn(kind, is_sakuga);
+    }
+
+    pub fn toggle_sakuga_vfx(&mut self) {
+        self.sakuga_vfx.enabled = !self.sakuga_vfx.enabled;
+        if self.sakuga_vfx.enabled {
+            self.trigger_sakuga_fx(SakugaFxKind::Kira);
+        } else {
+            self.sakuga_vfx.clear();
+        }
+        self.save_layout_if_enabled();
+        self.status_toast = Some((
+            true,
+            if self.sakuga_vfx.enabled {
+                "Efek Animasi Sakuga VFX AKTIF".to_string()
+            } else {
+                "Efek Animasi Sakuga VFX dimatikan (Mode Tenang)".to_string()
+            },
+        ));
     }
 
     pub fn is_focus_active(&self) -> bool {
@@ -340,6 +367,7 @@ impl KansoCastApp {
 
     pub fn on_live_started(&mut self) {
         self.push_activity("Live", "ok", "Siaran Live Dimulai", "Multistream aktif");
+        self.trigger_sakuga_fx(SakugaFxKind::Don);
         if self.auto_on_air_mode {
             self.workspace_mode = WorkspaceMode::OnAir;
             if !self.focus_mode {
@@ -361,6 +389,7 @@ impl KansoCastApp {
         self.persisted_layout.show_safe_zone = self.show_safe_zone;
         self.persisted_layout.show_canvas_handles = self.show_canvas_handles;
         self.persisted_layout.snap_enabled = self.snap_enabled;
+        self.persisted_layout.sakuga_vfx_enabled = self.sakuga_vfx.enabled;
         if self.persist_layout {
             save_layout(&self.persisted_layout);
         }
@@ -883,6 +912,7 @@ impl KansoCastApp {
                         this.inputs.set("cmd.query", "");
                         this.inputs.focus("cmd.query", "");
                         window.focus(&this.focus_handle, cx);
+                        this.trigger_sakuga_fx(SakugaFxKind::Bashi);
                     } else {
                         this.inputs.blur();
                     }
@@ -1265,6 +1295,7 @@ impl KansoCastApp {
                             .w_full()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.controller.transition_preview_to_program();
+                                this.trigger_sakuga_fx(SakugaFxKind::Shun);
                                 cx.notify();
                             })),
                         )
@@ -1571,6 +1602,7 @@ impl KansoCastApp {
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let _ = this.controller.undo();
+                                        this.trigger_sakuga_fx(SakugaFxKind::Kachi);
                                         cx.notify();
                                     })),
                                 )
@@ -1592,6 +1624,7 @@ impl KansoCastApp {
                                     )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let _ = this.controller.redo();
+                                        this.trigger_sakuga_fx(SakugaFxKind::Kachi);
                                         cx.notify();
                                     })),
                                 )
@@ -2009,6 +2042,7 @@ impl KansoCastApp {
                         this.controller.set_active_scene(&scene_id);
                     }
                     this.selected_layer_id = last_layer.clone();
+                    this.trigger_sakuga_fx(SakugaFxKind::Shun);
                     cx.notify();
                 })),
             );
@@ -3204,6 +3238,8 @@ impl KansoCastApp {
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Err(err) = this.controller.start_recording() {
                             this.status_toast = Some((false, err.to_string()));
+                        } else {
+                            this.trigger_sakuga_fx(SakugaFxKind::Don);
                         }
                         cx.notify();
                     }))
@@ -3286,6 +3322,8 @@ impl KansoCastApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Err(err) = this.controller.save_replay_clip() {
                                 this.status_toast = Some((false, err.to_string()));
+                            } else {
+                                this.trigger_sakuga_fx(SakugaFxKind::Don);
                             }
                             cx.notify();
                         }))
@@ -3669,7 +3707,7 @@ impl KansoCastApp {
                                     )
                                     .px_2()
                                     .py_0p5(),
-                                    "Galeri 19 Template Overlay Broadcast Gratis",
+                                    "Galeri 20 Template Overlay Broadcast Gratis",
                                     None,
                                     t,
                                 )
@@ -4866,6 +4904,7 @@ impl KansoCastApp {
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let msg = this.controller.apply_beginner_audio_balance();
+                                this.trigger_sakuga_fx(SakugaFxKind::Zubaan);
                                 this.status_toast = Some((true, msg));
                                 cx.notify();
                             })),
@@ -5827,7 +5866,7 @@ impl KansoCastApp {
                     .p_1p5()
                     .cursor_pointer()
                     .bg(if selected {
-                        if t.is_brutalist() {
+                        if t.is_brutalist() || t.is_sakuga() {
                             t.accent
                         } else {
                             ThemeTokens::tint(t.accent, 0.16)
@@ -5866,7 +5905,7 @@ impl KansoCastApp {
                             .truncate()
                             .text_size(px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if selected && t.is_brutalist() {
+                            .text_color(if selected && (t.is_brutalist() || t.is_sakuga()) {
                                 t.on_accent
                             } else {
                                 t.text
@@ -5876,7 +5915,7 @@ impl KansoCastApp {
                     .child(
                         div()
                             .text_size(px(9.5))
-                            .text_color(if selected && t.is_brutalist() {
+                            .text_color(if selected && (t.is_brutalist() || t.is_sakuga()) {
                                 t.on_accent
                             } else {
                                 t.muted
@@ -5885,6 +5924,7 @@ impl KansoCastApp {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.controller.set_theme(th_clone.clone());
+                        this.trigger_sakuga_fx(SakugaFxKind::Kira);
                         this.theme_menu_open = false;
                         cx.notify();
                     })),
@@ -6020,10 +6060,51 @@ impl KansoCastApp {
                                         .find(|x| theme_style(&x.name) == SkinStyle::Brutalist)
                                     {
                                         this.controller.set_theme(th);
+                                        this.trigger_sakuga_fx(SakugaFxKind::Kira);
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                pill_icon_button(
+                                    "quick-sakuga",
+                                    t,
+                                    icons::SPARKLE,
+                                    "Sakuga",
+                                    cur_style == SkinStyle::Sakuga,
+                                    t.accent,
+                                )
+                                .px_2()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(th) = builtin_themes()
+                                        .into_iter()
+                                        .find(|x| theme_style(&x.name) == SkinStyle::Sakuga)
+                                    {
+                                        this.controller.set_theme(th);
+                                        this.trigger_sakuga_fx(SakugaFxKind::Kira);
                                     }
                                     cx.notify();
                                 })),
                             ),
+                    )
+                    .child(
+                        pill_icon_button(
+                            "pop-sakuga-vfx-toggle",
+                            t,
+                            icons::LIGHTNING,
+                            if self.sakuga_vfx.enabled {
+                                "Efek Animasi Sakuga VFX: ON"
+                            } else {
+                                "Efek Animasi Sakuga VFX: OFF"
+                            },
+                            self.sakuga_vfx.enabled,
+                            t.accent2,
+                        )
+                        .w_full()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_sakuga_vfx();
+                            cx.notify();
+                        })),
                     )
                     .child(div().h(px(1.0)).w_full().bg(t.card_border))
                     .child(list),
@@ -6048,6 +6129,7 @@ impl KansoCastApp {
                             SkinStyle::Brutalist => 0.0,
                             SkinStyle::Retro => 2.0,
                             SkinStyle::Console => 4.0,
+                            SkinStyle::Sakuga => 11.0,
                             SkinStyle::Craft | SkinStyle::Anime => 8.0,
                         };
                         let th_clone = th.clone();
@@ -6081,6 +6163,7 @@ impl KansoCastApp {
                                 .child(th.name.clone())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.controller.set_theme(th_clone.clone());
+                                    this.trigger_sakuga_fx(SakugaFxKind::Kira);
                                     cx.notify();
                                 })),
                         );
@@ -6588,6 +6671,7 @@ impl gpui::Render for KansoCastApp {
                         this.inputs.set("cmd.query", "");
                         this.inputs.focus("cmd.query", "");
                         window.focus(&this.focus_handle, cx);
+                        this.trigger_sakuga_fx(SakugaFxKind::Bashi);
                     } else {
                         this.inputs.blur();
                     }
@@ -6726,10 +6810,12 @@ impl gpui::Render for KansoCastApp {
                     match key_low.as_str() {
                         "z" => {
                             let _ = this.controller.undo();
+                            this.trigger_sakuga_fx(SakugaFxKind::Kachi);
                             cx.notify();
                         }
                         "y" => {
                             let _ = this.controller.redo();
+                            this.trigger_sakuga_fx(SakugaFxKind::Kachi);
                             cx.notify();
                         }
                         _ => {}
@@ -6903,6 +6989,7 @@ impl gpui::Render for KansoCastApp {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             let _ = this.controller.undo();
                                             this.toast_can_undo = false;
+                                            this.trigger_sakuga_fx(SakugaFxKind::Kachi);
                                             this.status_toast =
                                                 Some((true, "Perubahan diurungkan.".to_string()));
                                             cx.notify();
@@ -7245,6 +7332,10 @@ impl gpui::Render for KansoCastApp {
                 el.child(render_command_palette(self, &t, cx))
             })
             .when_some(perm_modal, |el, modal| el.child(modal))
+            .when_some(
+                crate::sakuga_vfx::render_sakuga_vfx_layer(&self.sakuga_vfx, &t, vp_w, vp_h),
+                |el, fx| el.child(fx),
+            )
     }
 }
 

@@ -82,9 +82,10 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
   - Direct canvas layer drag/resize with magnetic alignment snap guides (`0% / 33.3% / 50% / 66.7% / 100%`), 2-click armed destructive safety guards, `Ctrl+K` Command Palette, native shortcuts modal (`?` / `F1`), and detached **Live Feed** + **Program Projector** popout windows.
 - **Live Adaptive Streaming & Beginner Streamer Toolkit:**
   - Independent live **ON/OFF Auto Bitrate** + **ON/OFF Auto Stream Size** (`MatchCanvas`, `1080p`, `720p`, `540p`, `480p`) toggleable mid-stream without stopping broadcast, with anti-reconnect hysteresis (`>= 12` clean windows) to prevent RTMP spam drops.
-  - **15-Second Pre-Flight Check**, zero-alloc local **4-second Mic Loopback Test** (never leaks to live stream/record tracks), **1-Click Auto-Balance Audio + Echo Warning**, **1-Click 5-Scene Starter Packs** (`Ctrl+Z` undo-safe), **Local Donation Alert Wizard** (Saweria, Trakteer, Sociabuzz, Bagibagi, StreamElements + test chime simulator), and **Post-Session Recap -> 9:16 Clip Trimmer**.
+  - **15-Second Pre-Flight Check**, zero-alloc local **4-second Mic Loopback Test** with explicit `MicLoopbackOutcome` diagnostics (measured dB peak, silent `-60 dB` warning, or no-mic alert — isolated from live stream/record tracks), **1-Click Auto-Balance Audio + Echo Warning**, **1-Click 5-Scene Starter Packs** (`Ctrl+Z` undo-safe), **Local Donation Alert Wizard** (Saweria, Trakteer, Sociabuzz, Bagibagi, StreamElements + test chime simulator), and **Post-Session Recap -> 9:16 Clip Trimmer**.
+  - **15 Built-in WCAG Themes & Optional Sakuga Anime UI/UX:** Choose across `Craft`, `Console`, `Anime`, `Sakuga` (**`Sakuga Paper`** & **`Sakuga Manga Ink`** inspired by MIT-licensed `sakuga-vfx`, with optional **ON/OFF** Pure Rust cel micro-VFX & brushed katakana SFX stamps), `Retro`, and `Neo-Brutalism`.
 - **18 Zero-Bloat Opt-In Modules, Kanso Island & Sandboxed Plugins:**
-  - Features install and run **only when you use them**: **Kanso Island Assistant** (ON/OFF dynamic notch / in-app co-pilot with Stream-Safe stealth), **Mobile Phone as Webcam** (Wired USB `adb reverse` / Android `scrcpy --video-source=camera` + Wireless Wi-Fi QR & DroidCam/IP LAN pull, 1-click PiP), PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), Extended Touch Stream Deck (browser QR + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and **19 Free Editable Broadcast Overlay Studios** (Horor, Anti-Mainstream, Hero & Awal — editable both in HTML Studios and natively in-app).
+  - Features install and run **only when you use them**: **Kanso Island Assistant** (ON/OFF dynamic notch / in-app co-pilot with Stream-Safe stealth), **Mobile Phone as Webcam** (Wired USB `adb reverse` strictly over `127.0.0.1` loopback / Android `scrcpy --video-source=camera` + Wireless Wi-Fi QR local LAN server & DroidCam/IP LAN pull, 1-click PiP — note Wireless Wi-Fi triggers a standard Windows Firewall prompt on first enable), PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), **Extended Touch Stream Deck** (mobile browser QR with **Sakuga Paper / Manga Ink / Studio Dark** modes, optional Canvas VFX, and 650ms *Hold-to-Confirm* `GO LIVE` safety lock + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and **20 Free Editable Broadcast Overlay Studios** (including **`Sakuga-20 — Anime Action & Manga Impact HUD`** — Horor, Anti-Mainstream, Hero & Awal, editable both in HTML Studios and natively in-app).
   - Extensible via hot-reloading **Rhai** scripts and fuel-metered **WebAssembly (`.kansoplugin`)** plugins — see [PLUGIN_SDK.md](PLUGIN_SDK.md).
 - **Security-First Design ([SECURITY.md](SECURITY.md) & [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)):**
   - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`), automatically scrubbed when exporting `.kansobackup` or diagnostic ZIP archives.
@@ -120,7 +121,7 @@ Yes. KansoCast automatically probes **NVIDIA NVENC**, **AMD AMF**, **Intel QSV**
 <details>
 <summary><strong>4. Why does Windows SmartScreen warn on the first beta download, and is it safe?</strong></summary>
 
-Early `v2.3.0-beta.1` binaries are unsigned while our open-source code signing application with **SignPath Foundation** is under review ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). All beta releases are open source, include verifiable `SHA256SUMS.txt` hashes, collect **zero telemetry**, encrypt stream keys locally via Windows DPAPI, and can also be compiled directly from source in one command.
+Early `v2.3.x` beta binaries are unsigned while our open-source code signing application with **SignPath Foundation** is under review ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). All beta releases are open source, include verifiable `SHA256SUMS.txt` hashes, collect **zero telemetry**, encrypt stream keys locally via Windows DPAPI, and can also be compiled directly from source in one command.
 
 </details>
 
@@ -174,7 +175,7 @@ We track active development publicly via GitHub Issues & Milestones so both crea
 
 ### macOS Apple Silicon (`arm64` — macOS 13+)
 
-1. Download **`KansoCast-v2.3.0-macos-arm64.dmg`** (`kansocast-macos-arm64` artifact on [**Release CI**](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml) or [**GitHub Releases**](https://github.com/hayoguyshehe/kanso-cast/releases)), which bundles `KansoCast.app`, ScreenCaptureKit + VideoToolbox + Metal native backends, and zero-dependency static `ffmpeg`/`ffprobe`.
+1. Download **`KansoCast-v2.3.0-macos-arm64.dmg`** (`kansocast-macos-arm64` artifact on [**Release CI**](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml) or [**GitHub Releases**](https://github.com/hayoguyshehe/kanso-cast/releases)), which bundles `KansoCast.app`, ScreenCaptureKit + VideoToolbox + Metal native backends, and zero-dependency static `ffmpeg` (`ffprobe` is omitted from end-user bundles to keep downloads lightweight).
 2. Verify file integrity in Terminal against **`SHA256SUMS-macos-arm64.txt`**:
    ```bash
    shasum -a 256 ./KansoCast-v2.3.0-macos-arm64.dmg
@@ -201,9 +202,12 @@ cargo test --workspace -- --test-threads=1
 cargo run --release -p kansocast
 ```
 
+> [!TIP]
+> Running `. .\scripts\env.ps1` (or opening Visual Studio **x64 Native Tools Command Prompt / `vcvars64.bat`** if Build Tools live in another folder) puts `cl.exe` on `PATH` for `vswhom-sys`. Currently **131/131** workspace tests pass with **0 compiler warnings**.
+
 ### macOS Apple Silicon (`arm64`)
 
-Requirements: Rust stable toolchain, Xcode Command Line Tools, and macOS 13+. `scripts/package-macos.sh` automatically fetches SHA-256-verified static `ffmpeg`/`ffprobe` (`9.1`) and produces `dist/KansoCast.app` + `dist/KansoCast-v2.3.0-macos-arm64.dmg`:
+Requirements: Rust stable toolchain, Xcode Command Line Tools, and macOS 13+. `scripts/package-macos.sh` automatically fetches SHA-256-verified static `ffmpeg` (`9.1`, omitting `ffprobe` from end-user `.app`/`.dmg` bundles to keep downloads lightweight) and produces `dist/KansoCast.app` + `dist/KansoCast-v2.3.0-macos-arm64.dmg`:
 
 ```bash
 git clone https://github.com/hayoguyshehe/kanso-cast.git

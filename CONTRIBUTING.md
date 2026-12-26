@@ -22,11 +22,13 @@ Prerequisites:
 - MSVC Build Tools + Windows 10/11 SDK
 - `ffmpeg.exe` on `PATH` (or set `$env:KANSO_FFMPEG_PATH`)
 
-Run the full workspace verification:
+Run the full workspace verification (**131/131** tests pass with 0 compiler warnings):
 ```powershell
 . .\scripts\env.ps1
 cargo test --workspace -- --test-threads=1
 ```
+
+> **Note:** If `vswhom-sys` reports `cl.exe: program not found`, run `. .\scripts\env.ps1` or launch your shell from Visual Studio **x64 Native Tools Command Prompt** (`vcvars64.bat`) before building.
 
 Launch KansoCast (GPUI native):
 ```powershell
@@ -51,5 +53,5 @@ KansoCast supports hot-reloading **Rhai** scripts and fuel-metered **WebAssembly
 ## 4. Pull Request Standards
 
 - Keep changes modular and strictly scoped to one crate where possible.
-- Zero compiler warnings (`cargo test --workspace`).
+- Zero compiler warnings and full test suite green (**131/131** tests passing in `cargo test --workspace`).
 - Update unit/integration tests for any security, layout, compositor, or encoder change.

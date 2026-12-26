@@ -179,6 +179,19 @@ const BUILTIN_TEMPLATE_SPECS: &[BuiltinTemplateSpec] = &[
         goal_title: "Brush Goal 65%",
         goal_progress: 0.65,
     },
+    BuiltinTemplateSpec {
+        id: "tpl-sakuga-vfx",
+        title: "Sakuga-20 — Anime Action & Manga Impact",
+        category: "Anti-Mainstream",
+        filename: "sakuga_anime_vfx_broadcast_studio.html",
+        summary: "HUD anime cel-shaded dengan efek kanvas Sakuga (impact burst, 3D Yutapon cubes, Itano contrails & katakana SFX).",
+        native_preset_id: "pack-sakuga-vfx",
+        accent: [210, 42, 118, 255],
+        bg: [29, 26, 74, 235],
+        cam_label: "SAKUGA CAM",
+        goal_title: "Sakuga Hype 80%",
+        goal_progress: 0.80,
+    },
     // --- Hero & Awal (9) ---
     BuiltinTemplateSpec {
         id: "tpl-cozy-grove",
@@ -299,7 +312,7 @@ const BUILTIN_TEMPLATE_SPECS: &[BuiltinTemplateSpec] = &[
     },
 ];
 
-/// Returns all 19 free built-in Broadcast Studio HTML overlay templates.
+/// Returns all 20 free built-in Broadcast Studio HTML overlay templates.
 pub fn builtin_html_overlay_templates() -> Vec<HtmlOverlayTemplate> {
     BUILTIN_TEMPLATE_SPECS
         .iter()
@@ -1385,11 +1398,13 @@ mod tests {
     }
 
     #[test]
-    fn builtin_catalog_covers_all_19_templates_and_matching_native_presets() {
+    fn builtin_catalog_covers_all_20_templates_and_matching_native_presets() {
         let html_templates = builtin_html_overlay_templates();
         let native_presets = builtin_overlay_presets();
-        assert_eq!(html_templates.len(), 19);
-        assert!(native_presets.len() >= 22);
+        assert_eq!(html_templates.len(), 20);
+        assert!(native_presets.len() >= 23);
+        assert!(html_templates.iter().any(|t| t.id == "tpl-sakuga-vfx"));
+        assert!(native_presets.iter().any(|p| p.id == "pack-sakuga-vfx"));
 
         let mut seen_ids = HashSet::new();
         for tpl in &html_templates {

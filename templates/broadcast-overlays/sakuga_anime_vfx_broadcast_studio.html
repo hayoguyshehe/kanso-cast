@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sakuga-20 — Anime Action &amp; Manga Impact Broadcast Studio</title>
+<style>
+  :root {
+    --sk-bg: #111026;
+    --sk-card: #ffffff;
+    --sk-ink: #1d1a4a;
+    --sk-dim: #666094;
+    --sk-soft: #b8b3ff;
+    --sk-pri: #5a4fd8;
+    --sk-acc: #ff5fa8;
+    --sk-r: 14px;
+    --sk-bw: 3px;
+    --sk-sh: 6px 7px 0 var(--sk-soft);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--sk-bg); color: var(--sk-ink);
+    overflow: hidden;
+  }
+  body.overlay-mode { background: transparent !important; }
+  body.overlay-mode .studio-shell { grid-template-columns: 1fr; }
+  body.overlay-mode .editor-panel, body.overlay-mode .studio-topbar { display: none !important; }
+  body.overlay-mode .stage-wrap { padding: 0; background: transparent; }
+  body.overlay-mode .stage {
+    width: 100vw; height: 100vh; max-width: none; max-height: none;
+    border: none; box-shadow: none; background: transparent !important;
+    border-radius: 0;
+  }
+
+  .studio-shell {
+    display: grid; grid-template-columns: 320px 1fr;
+    grid-template-rows: auto 1fr; height: 100vh;
+  }
+  .studio-topbar {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; background: var(--sk-card);
+    border-bottom: 3px solid var(--sk-ink); z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; }
+  .pill-tag {
+    padding: 3px 10px; border-radius: 999px;
+    background: var(--sk-acc); color: #fff; border: 2px solid var(--sk-ink);
+    font-size: 11px; font-weight: 900; box-shadow: 2px 3px 0 var(--sk-soft);
+  }
+  .editor-panel {
+    background: #f5f4ff; border-right: 3px solid var(--sk-ink);
+    padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+    z-index: 10;
+  }
+  .sec-card {
+    background: var(--sk-card); border: 2.5px solid var(--sk-ink);
+    border-radius: 12px; padding: 11px; box-shadow: 4px 5px 0 var(--sk-soft);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .sec-title { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--sk-pri); }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 700; }
+  input[type="text"], input[type="range"], select {
+    width: 100%; padding: 6px 8px; border-radius: 8px;
+    border: 2px solid var(--sk-ink); background: #fff; color: var(--sk-ink);
+    font: inherit; font-weight: 600;
+  }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  button.sk-btn {
+    padding: 8px 10px; border-radius: 10px; cursor: pointer;
+    border: 2.5px solid var(--sk-ink); background: var(--sk-card); color: var(--sk-ink);
+    font-weight: 800; font-size: 11.5px; box-shadow: 3px 4px 0 var(--sk-soft);
+    transition: transform .08s ease;
+  }
+  button.sk-btn:hover { background: #f2f0ff; }
+  button.sk-btn:active { transform: translate(2px, 2px) scale(.97); }
+  button.sk-btn.pri { background: var(--sk-acc); color: #fff; }
+  button.sk-btn.active { background: var(--sk-pri); color: #fff; }
+
+  .stage-wrap {
+    display: flex; align-items: center; justify-content: center; padding: 18px;
+    background: radial-gradient(circle at 20% 20%, rgba(184,179,255,.22), transparent 55%), #14122a;
+    position: relative;
+  }
+  .stage {
+    position: relative; width: 100%; max-width: 1120px; aspect-ratio: 16 / 9;
+    background:
+      linear-gradient(45deg, rgba(255,255,255,.04) 25%, transparent 25%, transparent 75%, rgba(255,255,255,.04) 75%),
+      linear-gradient(45deg, rgba(255,255,255,.04) 25%, transparent 25%, transparent 75%, rgba(255,255,255,.04) 75%),
+      rgba(22, 20, 44, 0.92);
+    background-size: 28px 28px; background-position: 0 0, 14px 14px;
+    border: 3px solid var(--sk-ink); border-radius: 16px;
+    box-shadow: 0 18px 48px rgba(0,0,0,.45); overflow: hidden;
+  }
+
+  /* Broadcast HUD Widgets */
+  .hud-goal {
+    position: absolute; top: 22px; left: 24px; width: 320px;
+    background: var(--sk-card); border: var(--sk-bw) solid var(--sk-ink);
+    border-radius: var(--sk-r); padding: 10px 13px; box-shadow: var(--sk-sh);
+  }
+  .hud-goal-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 900; margin-bottom: 6px; }
+  .hud-track {
+    height: 12px; border-radius: 999px; border: 2px solid var(--sk-ink);
+    background: #eceaff; overflow: hidden; position: relative;
+  }
+  .hud-fill {
+    height: 100%; width: 80%; background: linear-gradient(90deg, var(--sk-pri), var(--sk-acc));
+    transition: width .35s cubic-bezier(.34,1.56,.64,1);
+  }
+
+  .hud-cam {
+    position: absolute; bottom: 26px; right: 26px; width: 280px; aspect-ratio: 16 / 9;
+    border: 3.5px solid var(--sk-ink); border-radius: var(--sk-r);
+    background: rgba(255,255,255,.08); box-shadow: var(--sk-sh);
+    pointer-events: none;
+  }
+  .hud-cam-badge {
+    position: absolute; top: -12px; left: 12px;
+    background: var(--sk-acc); color: #fff; border: 2.5px solid var(--sk-ink);
+    border-radius: 999px; padding: 2px 10px; font-size: 10.5px; font-weight: 900;
+    box-shadow: 2px 3px 0 var(--sk-soft);
+  }
+
+  .hud-lower {
+    position: absolute; bottom: 26px; left: 24px; max-width: 440px;
+    background: var(--sk-card); border: var(--sk-bw) solid var(--sk-ink);
+    border-radius: var(--sk-r); padding: 11px 16px; box-shadow: var(--sk-sh);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .hud-stripe { width: 7px; align-self: stretch; border-radius: 99px; background: var(--sk-acc); }
+  .hud-name { font-size: 18px; font-weight: 900; line-height: 1.1; }
+  .hud-sub { font-size: 12px; font-weight: 700; color: var(--sk-dim); margin-top: 2px; }
+
+  .hud-alerts {
+    position: absolute; top: 22px; right: 26px; width: 310px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .alert-card {
+    background: var(--sk-card); border: var(--sk-bw) solid var(--sk-ink);
+    border-radius: var(--sk-r); padding: 10px 14px; box-shadow: var(--sk-sh);
+    display: flex; align-items: center; gap: 10px;
+    animation: skPop .35s cubic-bezier(.34,1.56,.64,1);
+  }
+  .alert-pill {
+    padding: 3px 8px; border-radius: 999px; background: var(--sk-acc); color: #fff;
+    border: 2px solid var(--sk-ink); font-size: 10px; font-weight: 900; flex-shrink: 0;
+  }
+  .hud-chat {
+    position: absolute; left: 24px; top: 96px; width: 320px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .chat-msg {
+    background: rgba(255,255,255,.96); border: 2.5px solid var(--sk-ink);
+    border-radius: 12px; padding: 7px 11px; box-shadow: 4px 5px 0 var(--sk-soft);
+    font-size: 12px; font-weight: 700;
+    animation: skSlide .28s cubic-bezier(.22,1.4,.36,1);
+  }
+  .chat-user { color: var(--sk-pri); font-weight: 900; margin-right: 6px; }
+
+  @keyframes skPop {
+    0% { transform: scale(.75) translateY(-10px); opacity: 0; }
+    100% { transform: scale(1) translateY(0); opacity: 1; }
+  }
+  @keyframes skSlide {
+    0% { transform: translateX(-28px) skewX(-8deg); opacity: 0; }
+    100% { transform: translateX(0) skewX(0); opacity: 1; }
+  }
+
+  canvas#sakugaCanvas {
+    position: fixed; inset: 0; width: 100vw; height: 100vh;
+    pointer-events: none; z-index: 99999;
+  }
+</style>
+</head>
+<body>
+<div class="studio-shell">
+  <header class="studio-topbar">
+    <div class="brand">
+      <span class="pill-tag">SAKUGA-20</span>
+      <span>Anime Action &amp; Manga Impact Overlay Studio (Inspired by sakuga-vfx MIT)</span>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="sk-btn" id="btn-copy-url" type="button">Salin URL Transparan (Browser Source)</button>
+      <button class="sk-btn pri" id="btn-preview-mode" type="button">Preview Penuh</button>
+    </div>
+  </header>
+
+  <aside class="editor-panel">
+    <div class="sec-card">
+      <div class="sec-title">1. Tema Sakuga</div>
+      <div class="btn-row">
+        <button class="sk-btn active" id="th-paper" type="button">Classic Paper</button>
+        <button class="sk-btn" id="th-ink" type="button">Manga Ink</button>
+      </div>
+      <label>Warna Aksen (--sk-acc)
+        <input id="inp-acc" type="color" value="#ff5fa8" style="height:34px;padding:2px;" />
+      </label>
+      <label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;">
+        <input id="inp-twos" type="checkbox" checked /> Animasi "On Twos" (24fps Anime)
+      </label>
+    </div>
+
+    <div class="sec-card">
+      <div class="sec-title">2. Teks Overlay Live</div>
+      <label>Nama Streamer <input id="inp-name" type="text" value="KansoCreator" /></label>
+      <label>Subjudul / Handle <input id="inp-sub" type="text" value="Anti-Mainstream • @kansocast" /></label>
+      <label>Label Kamera <input id="inp-cam" type="text" value="SAKUGA CAM" /></label>
+      <label>Judul Goal <input id="inp-goal-title" type="text" value="Sakuga Hype Goal" /></label>
+      <label>Progres Goal (<span id="lbl-prog">80%</span>)
+        <input id="inp-goal-pct" type="range" min="0" max="100" value="80" />
+      </label>
+    </div>
+
+    <div class="sec-card">
+      <div class="sec-title">3. Uji Efek Sakuga VFX</div>
+      <div class="btn-row">
+        <button class="sk-btn pri" id="fx-don" type="button">Donasi ドゴォン!!</button>
+        <button class="sk-btn" id="fx-follow" type="button">Follow キラッ!</button>
+        <button class="sk-btn" id="fx-raid" type="button">Raid ズバァン!!</button>
+        <button class="sk-btn" id="fx-chat" type="button">Chat ヒュルル!</button>
+      </div>
+      <button class="sk-btn" id="fx-slash" type="button">Stinger Slash (スパッ!)</button>
+    </div>
+  </aside>
+
+  <main class="stage-wrap">
+    <section class="stage" id="stage">
+      <div class="hud-goal" id="w-goal">
+        <div class="hud-goal-head">
+          <span id="v-goal-title">Sakuga Hype Goal</span>
+          <span id="v-goal-pct">80%</span>
+        </div>
+        <div class="hud-track"><div class="hud-fill" id="v-goal-fill"></div></div>
+      </div>
+
+      <div class="hud-chat" id="w-chat">
+        <div class="chat-msg"><span class="chat-user">@AlyaStream:</span>Efek tumbukannya halus banget!!</div>
+      </div>
+
+      <div class="hud-alerts" id="w-alerts"></div>
+
+      <div class="hud-lower" id="w-lower">
+        <div class="hud-stripe"></div>
+        <div>
+          <div class="hud-name" id="v-name">KansoCreator</div>
+          <div class="hud-sub" id="v-sub">Anti-Mainstream • @kansocast</div>
+        </div>
+      </div>
+
+      <div class="hud-cam" id="w-cam">
+        <span class="hud-cam-badge" id="v-cam">SAKUGA CAM</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<canvas id="sakugaCanvas"></canvas>
+
+<script>
+(() => {
+  'use strict';
+  const params = new URLSearchParams(location.search);
+  const state = {
+    theme: params.get('theme') || 'paper',
+    acc: params.get('acc') || '#ff5fa8',
+    onTwos: params.get('twos') !== '0',
+    name: params.get('name') || 'KansoCreator',
+    sub: params.get('sub') || 'Anti-Mainstream • @kansocast',
+    cam: params.get('cam') || 'SAKUGA CAM',
+    goalTitle: params.get('goal') || 'Sakuga Hype Goal',
+    goalPct: Number(params.get('pct') || 80),
+  };
+
+  if (params.get('mode') === 'overlay') {
+    document.body.classList.add('overlay-mode');
+  }
+
+  const canvas = document.getElementById('sakugaCanvas');
+  const ctx = canvas.getContext('2d');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const particles = [];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = innerWidth * dpr;
+    canvas.height = innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  function palette() {
+    return state.theme === 'ink'
+      ? { ink: '#111118', shade: '#cfd2dc', pri: '#40425a', acc: state.acc, paper: '#ffffff' }
+      : { ink: '#1d1a4a', shade: '#b8b3ff', pri: '#5a4fd8', acc: state.acc, paper: '#ffffff' };
+  }
+
+  function applyThemeAndText() {
+    const r = document.documentElement.style;
+    const p = palette();
+    r.setProperty('--sk-ink', p.ink);
+    r.setProperty('--sk-soft', p.shade);
+    r.setProperty('--sk-pri', p.pri);
+    r.setProperty('--sk-acc', p.acc);
+    r.setProperty('--sk-dim', state.theme === 'ink' ? '#666875' : '#666094');
+
+    document.getElementById('v-name').textContent = state.name;
+    document.getElementById('v-sub').textContent = state.sub;
+    document.getElementById('v-cam').textContent = state.cam;
+    document.getElementById('v-goal-title').textContent = state.goalTitle;
+    document.getElementById('v-goal-pct').textContent = state.goalPct + '%';
+    document.getElementById('v-goal-fill').style.width = state.goalPct + '%';
+    document.getElementById('lbl-prog').textContent = state.goalPct + '%';
+
+    document.getElementById('th-paper').classList.toggle('active', state.theme === 'paper');
+    document.getElementById('th-ink').classList.toggle('active', state.theme === 'ink');
+  }
+
+  function spawnBurst(x, y, sfx, kind = 'impact') {
+    if (reduceMotion) return;
+    const t0 = performance.now();
+    // 1. Expanding Cel Shockwave + Impact Starburst
+    particles.push({ kind: 'ring', x, y, t0, dur: 460 });
+    particles.push({ kind: 'sfx', x, y: y - 24, text: sfx, t0, dur: 680 });
+    if (kind === 'slash') {
+      particles.push({ kind: 'slash', x, y, t0, dur: 380 });
+    }
+    // 2. Yutapon 3D debris cubes + two-tone smoke puffs
+    const count = kind === 'mega' ? 14 : 9;
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const sp = (kind === 'mega' ? 180 : 120) + Math.random() * 140;
+      particles.push({
+        kind: i % 3 === 0 ? 'puff' : 'cube',
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 9,
+        size: 7 + Math.random() * 11, pink: i % 2 === 1,
+        t0, dur: 460 + Math.random() * 240,
+      });
+    }
+  }
+
+  function spawnContrail(targetX, targetY, sfx) {
+    if (reduceMotion) return;
+    particles.push({
+      kind: 'contrail', x0: targetX - 240, y0: targetY + 120, x1: targetX, y1: targetY,
+      t0: performance.now(), dur: 420,
+    });
+    spawnBurst(targetX, targetY, sfx, 'impact');
+  }
+
+  let accStep = 0;
+  let lastTs = performance.now();
+  function tick(ts) {
+    requestAnimationFrame(tick);
+    const dt = ts - lastTs;
+    lastTs = ts;
+    if (state.onTwos) {
+      accStep += dt;
+      if (accStep < 38) return; // Animate "on twos" ~24fps cel cadence
+      accStep = 0;
+    }
+
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!particles.length) return;
+    const p = palette();
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const it = particles[i];
+      const u = (ts - it.t0) / it.dur;
+      if (u >= 1) { particles.splice(i, 1); continue; }
+      const ease = 1 - Math.pow(1 - u, 3);
+      const alpha = u < 0.65 ? 1 : Math.max(0, (1 - u) / 0.35);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      if (it.kind === 'ring') {
+        const rad = 14 + ease * 88;
+        ctx.lineWidth = Math.max(1.5, 4 * (1 - u));
+        ctx.strokeStyle = p.shade;
+        ctx.beginPath(); ctx.arc(it.x + 3, it.y + 3, rad, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = p.ink;
+        ctx.beginPath(); ctx.arc(it.x, it.y, rad, 0, Math.PI * 2); ctx.stroke();
+      } else if (it.kind === 'cube') {
+        const cx = it.x + it.vx * (u * 0.45);
+        const cy = it.y + it.vy * (u * 0.45) + u * u * 55;
+        const s = it.size * (1 - u * 0.55);
+        ctx.translate(cx, cy);
+        ctx.rotate(it.rot + it.vr * u * 0.4);
+        ctx.fillStyle = p.shade; ctx.fillRect(-s / 2 + 2.5, -s / 2 + 2.5, s, s);
+        ctx.fillStyle = it.pink ? p.acc : p.paper;
+        ctx.strokeStyle = p.ink; ctx.lineWidth = 2;
+        ctx.fillRect(-s / 2, -s / 2, s, s);
+        ctx.strokeRect(-s / 2, -s / 2, s, s);
+      } else if (it.kind === 'puff') {
+        const px = it.x + it.vx * ease * 0.32;
+        const py = it.y + it.vy * ease * 0.32 - ease * 18;
+        const r = it.size * (0.7 + ease * 0.8);
+        ctx.fillStyle = p.paper; ctx.strokeStyle = p.pri; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (it.kind === 'slash') {
+        ctx.strokeStyle = p.acc; ctx.lineWidth = 10 * (1 - u); ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(it.x - 190, it.y + 110);
+        ctx.quadraticCurveTo(it.x, it.y - 40, it.x + 210 * ease, it.y - 120 * ease);
+        ctx.stroke();
+        ctx.strokeStyle = p.paper; ctx.lineWidth = 4 * (1 - u); ctx.stroke();
+      } else if (it.kind === 'contrail') {
+        ctx.strokeStyle = p.acc; ctx.lineWidth = 4; ctx.beginPath();
+        for (let k = 0; k <= 12; k++) {
+          const f = (k / 12) * ease;
+          const x = it.x0 + (it.x1 - it.x0) * f;
+          const y = it.y0 + (it.y1 - it.y0) * f + Math.sin(f * Math.PI * 4) * 18 * (1 - f);
+          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else if (it.kind === 'sfx') {
+        const py = it.y - ease * 36;
+        const sc = 0.75 + Math.sin(Math.min(1, u * 3) * Math.PI * 0.5) * 0.35;
+        ctx.translate(it.x, py);
+        ctx.scale(sc, sc);
+        ctx.rotate(-0.07);
+        ctx.font = '900 22px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 6; ctx.strokeStyle = p.ink;
+        ctx.strokeText(it.text, 0, 0);
+        ctx.fillStyle = p.paper;
+        ctx.fillText(it.text, 0, 0);
+        ctx.fillStyle = p.acc;
+        ctx.fillRect(-34, 6, 68, 4);
+      }
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(tick);
+
+  function addAlert(tag, msg, sfx, kind = 'impact') {
+    const host = document.getElementById('w-alerts');
+    const card = document.createElement('div');
+    card.className = 'alert-card';
+    card.innerHTML = `<span class="alert-pill">${tag}</span><div><div style="font-weight:900;font-size:12.5px;">${msg}</div></div>`;
+    host.prepend(card);
+    while (host.children.length > 3) host.lastElementChild.remove();
+    const r = card.getBoundingClientRect();
+    spawnContrail(r.left + r.width * 0.5, r.top + r.height * 0.5, sfx);
+    setTimeout(() => card.remove(), 5500);
+  }
+
+  function addChat(user, text) {
+    const host = document.getElementById('w-chat');
+    const row = document.createElement('div');
+    row.className = 'chat-msg';
+    row.innerHTML = `<span class="chat-user">${user}:</span>${text}`;
+    host.appendChild(row);
+    while (host.children.length > 4) host.firstElementChild.remove();
+    const r = row.getBoundingClientRect();
+    spawnBurst(r.left + 40, r.top + 16, 'ヒュルル!', 'impact');
+  }
+
+  // Editor bindings
+  const bindInp = (id, key, isNum) => {
+    const el = document.getElementById(id);
+    el.value = state[key];
+    el.addEventListener('input', () => {
+      state[key] = isNum ? Number(el.value) : el.value;
+      applyThemeAndText();
+      if (isNum && state.goalPct >= 100) {
+        const r = document.getElementById('w-goal').getBoundingClientRect();
+        spawnBurst(r.right - 20, r.top + 20, 'ドン!', 'mega');
+      }
+    });
+  };
+  bindInp('inp-acc', 'acc', false);
+  bindInp('inp-name', 'name', false);
+  bindInp('inp-sub', 'sub', false);
+  bindInp('inp-cam', 'cam', false);
+  bindInp('inp-goal-title', 'goalTitle', false);
+  bindInp('inp-goal-pct', 'goalPct', true);
+
+  document.getElementById('inp-twos').checked = state.onTwos;
+  document.getElementById('inp-twos').addEventListener('change', (e) => { state.onTwos = e.target.checked; });
+  document.getElementById('th-paper').onclick = () => { state.theme = 'paper'; applyThemeAndText(); const r = document.getElementById('w-lower').getBoundingClientRect(); spawnBurst(r.left + 90, r.top, 'キラッ!', 'impact'); };
+  document.getElementById('th-ink').onclick = () => { state.theme = 'ink'; applyThemeAndText(); const r = document.getElementById('w-lower').getBoundingClientRect(); spawnBurst(r.left + 90, r.top, 'カチッ!', 'impact'); };
+
+  document.getElementById('fx-don').onclick = () => addAlert('SAWERIA', 'Rizky • Rp 50.000 — Semangat!!', 'ドゴォン!!', 'mega');
+  document.getElementById('fx-follow').onclick = () => addAlert('NEW FOLLOW', 'SoraVTuber baru saja bergabung!', 'キラッ!', 'impact');
+  document.getElementById('fx-raid').onclick = () => addAlert('RAID x45', 'NekoSquad membawa 45 penonton!', 'ズバァン!!', 'mega');
+  document.getElementById('fx-chat').onclick = () => addChat('@KenjiLive', 'Sakuga HUD-nya keren abis!');
+  document.getElementById('fx-slash').onclick = () => {
+    const r = document.getElementById('stage').getBoundingClientRect();
+    spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 'スパッ!', 'slash');
+  };
+
+  document.getElementById('btn-preview-mode').onclick = () => {
+    document.body.classList.toggle('overlay-mode');
+  };
+
+  document.getElementById('btn-copy-url').onclick = async () => {
+    const q = new URLSearchParams({
+      mode: 'overlay',
+      theme: state.theme,
+      acc: state.acc,
+      twos: state.onTwos ? '1' : '0',
+      name: state.name,
+      sub: state.sub,
+      cam: state.cam,
+      goal: state.goalTitle,
+      pct: String(state.goalPct),
+    });
+    const url = `${location.origin}${location.pathname}?${q.toString()}`;
+    try { await navigator.clipboard.writeText(url); } catch (_) {}
+    const r = document.getElementById('btn-copy-url').getBoundingClientRect();
+    spawnBurst(r.left + r.width / 2, r.top + 20, 'カシャッ!', 'impact');
+    document.getElementById('btn-copy-url').textContent = 'URL Transparan Disalin!';
+    setTimeout(() => { document.getElementById('btn-copy-url').textContent = 'Salin URL Transparan (Browser Source)'; }, 1800);
+  };
+
+  applyThemeAndText();
+  setTimeout(() => addAlert('SAKUGA-20', 'Overlay Anime siap digunakan!', 'ドン!', 'impact'), 400);
+})();
+</script>
+</body>
+</html>

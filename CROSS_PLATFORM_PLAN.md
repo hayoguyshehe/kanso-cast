@@ -32,7 +32,7 @@
 2. **Phase 2 — Native macOS ScreenCaptureKit, AVFoundation & Keychain (Completed):**
    - Real macOS display/window + system/per-app audio capture via ScreenCaptureKit, webcam via AVFoundation, Keychain secret storage (`keychain:v1:`), and `CGEventSourceKeyState` global hotkeys / `CGWindowListCopyWindowInfo` auto-switcher.
 3. **Phase 3 — macOS App Bundle & `.dmg` Release CI (Completed):**
-   - Bundle `KansoCast.app` (`Info.plist.template`, `entitlements.plist`, generated `KansoCast.icns`, SHA-256 verified zero-dependency static arm64 `ffmpeg`/`ffprobe`, and writable `~/Library/Application Support/KansoCast/plugins` seeding from read-only `Contents/Resources/plugins`).
+   - Bundle `KansoCast.app` (`Info.plist.template`, `entitlements.plist`, generated `KansoCast.icns`, SHA-256 verified zero-dependency static arm64 `ffmpeg` with `ffprobe` excluded from end-user bundles to keep downloads lightweight, and writable `~/Library/Application Support/KansoCast/plugins` seeding from read-only `Contents/Resources/plugins`).
    - Added [`scripts/fetch-macos-ffmpeg.sh`](scripts/fetch-macos-ffmpeg.sh), [`scripts/package-macos.sh`](scripts/package-macos.sh) (`codesign`, `hdiutil create`/`verify`, mounted DMG layout audit, `otool -L` non-Homebrew check), and `macos-arm64-build-and-package` in [`.github/workflows/release.yml`](.github/workflows/release.yml) publishing `KansoCast-v*-macos-arm64.dmg` + `SHA256SUMS-macos-arm64.txt`.
 4. **Phase 4 — Linux Native Backend & `.AppImage` / `.deb` Packaging:**
    - XDG Desktop Portal (`ashpd`) + PipeWire screen/audio capture, X11 fallback, V4L2 webcam, VA-API hardware encoding, Secret Service (`libsecret`), and `ubuntu-latest` `.AppImage` / `.deb` CI builds.

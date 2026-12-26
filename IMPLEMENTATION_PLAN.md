@@ -1,6 +1,6 @@
-# KansoCast — Implementation Plan Menuju Public Launch v1.2
+# KansoCast — Implementation Plan Menuju Public Launch v2.3.x
 
-Dokumen ini merangkum roadmap pengembangan **KansoCast v1.2.0** (`100% Pure Rust`: `eframe` + `egui` + `wgpu` + WGC + WASAPI + RNNoise + NVENC + Rhai/WASM Plugin Sandbox + Zero-Bloat On-Demand Modules) hingga rilis **v1.2.0**.
+Dokumen ini merangkum roadmap pengembangan **KansoCast** dari pondasi v1.2 hingga rilis **v2.3.x** (`100% Pure Rust`: **GPUI + wgpu** UI utama, WGC/ScreenCaptureKit, WASAPI/CoreAudio, RNNoise, NVENC/AMF/QSV/VideoToolbox/`x264`, Rhai/WASM Plugin Sandbox, dan **18 Modul Zero-Bloat On-Demand**).
 
 ---
 
@@ -21,20 +21,22 @@ Dokumen ini merangkum roadmap pengembangan **KansoCast v1.2.0** (`100% Pure Rust
 | **Fase 11** | Core Anti-Blunder & Pro Workflow Ergonomics | **SELESAI** | Live Health Guard (muted-mic while speaking, frozen source, black screen, hot mix alert banner + quick fix), GPU WGSL Regional Privacy Blur/Mosaic, 1-Click Privacy Panic Shield (instant BRB + mute), Native `MoveMorph` interpolated scene transition, Undo/Redo (`Ctrl+Z`/`Ctrl+Y`, 30-step) + Clean PNG Snapshot, Master Bus `-14 LUFS` Meter + Brickwall Limiter, `.kansobackup` Export/Import dengan proteksi anti Zip-Slip |
 | **Fase 12** | 6 Modul On-Demand Baru (Total 17 Modul Zero-Bloat) | **SELESAI** | `mod.clip-trimmer` (FFmpeg lossless trim & 9:16 crop + Highlight Markers), `mod.soundboard-tts` (6 pad sintetis 48kHz stereo + offline Windows SAPI TTS), `mod.auto-switcher` (Win32 foreground process/title auto-switch rules), `mod.virtual-camera` (LAN MJPEG cam server + DShow driver probe), `mod.browser-source` (System Edge/Chrome headless + HTTP widget card), `mod.guest-collab` (4-slot Browser QR/WS + SRT guest room & Windows ASIO driver probe) |
 | **Fase 13** | Release Packaging & Verification Gates v1.2.0 | **SELESAI (Verifikasi Lokal)** | Bump versi workspace `1.2.0`, verifikasi penuh unit & integrasi test semua 8 crate (`67 passed`), 15s `kanso_soak` benchmark, pemaketan portabel `KansoCast-v1.2.0-win64-portable.zip` + `SHA256SUMS.txt`, serta live packaged smoke test (`startup.lock` bersih & 0 modul aktif default) |
+| **Fase 14** | Native GPUI + wgpu v2.0–v2.3 & Rebrand KansoCast | **SELESAI** | Penulisan ulang UI utama ke native Rust **GPUI + wgpu**, layout responsif 4-tier (`Ultrawide`, `Standard`, `HalfScreen`, `Portrait`), direct canvas move/resize & snap guides, detached `Live Feed` & `Program Projector` popouts, Command Palette `Ctrl+K`, theme engine WCAG, serta rebrand publik ke `hayoguyshehe/kanso-cast` |
+| **Fase 15** | Cross-Platform macOS Apple Silicon, Zero-Lock Crates & Kanso Island | **SELESAI** | Dukungan native macOS `arm64` (ScreenCaptureKit, VideoToolbox, Metal, Keychain, `.app` + `.dmg`), optimasi zero-lock (`mimalloc`, `arc-swap`, `fast_image_resize`, `yuv`, `ringbuf`, `spin_sleep`), **20 Studio Overlay Broadcast gratis**, serta asisten **Kanso Island (`mod.kanso-island`)** dengan mode Stream-Safe |
+| **Fase 16** | Beginner Toolkit, Adaptive Stream, Sakuga UI & Live E2E QA (`v2.3.x`) | **SELESAI** | **Auto Bitrate & Auto Stream Size (ON/OFF live)** dengan anti-reconnect hysteresis, **Mobile Webcam Wired USB (`adb reverse`/`scrcpy`) & Wi-Fi QR**, Pre-Flight Check 15 detik, local Mic Loopback (`MicLoopbackOutcome`), Auto-Balance Audio, Paket 5 Adegan, Alert Donasi + Recap, **Sakuga Anime UI/UX Suite** (`Sakuga Paper` & `Sakuga Manga Ink`, Pure Rust `sakuga_vfx` ON/OFF, Overlay #20 `Sakuga-20`, Touch Stream Deck mode Sakuga + *Hold-to-Confirm*), serta **live Windows E2E QA** (`131 passed`, 0 warning) |
 
 ---
 
-## Status Gerbang Rilis v1.2.0
+## Status Gerbang Rilis v2.3.x
 
 ### Terverifikasi Lokal Secara Otomatis (`100% Pure Rust`)
-- Seluruh test workspace (`core-types`, `capture-win`, `audio-engine`, `compositor-gpu`, `encoder-output`, `plugin-runtime`, `kanso-modules`, `studio-app`).
-- Fitur inti anti-blunder (`v1.2.0`): Live Health Guard banner, native `MoveMorph` scene transitions, Privacy Blur/Mosaic WGSL shader, 1-Click Privacy Panic Shield, Undo/Redo stack (`Ctrl+Z`/`Ctrl+Y`), Clean PNG Snapshot, Master Bus `-14 LUFS` & Ceiling Limiter, serta `.kansobackup` Export/Restore (Zip-Slip protected).
-- Verifikasi **17 modul *Zero-Bloat On-Demand*** (`NotInstalled` = 0 thread, 0 socket, 0 disk byte): Stream Deck, Cast Device, AI SEO, Overlay Builder, Live Chat Pro, Audio Enhance Pro, Webcam Enhance WGSL, Auto Subtitle, PNGTuber, VRM 3D `wgpu`, Live2D Hybrid, Clip Trimmer & 9:16 Exporter, Soundboard & SAPI TTS, Auto Scene Switcher, Virtual Camera MJPEG, Browser Source, serta Guest Collab & ASIO Prober.
-- Endurance Soak Harness `kanso_soak` memverifikasi RSS stabil, GPU NV12 render time, auto-reconnect stream, replay clip, dan integritas `ffprobe` MKV.
-- Compatibility Matrix Test memverifikasi pemilihan encoder NVIDIA/AMD/Intel/CPU, perekaman fallback CPU `libx264`, dan `SoftwareCompositor` GPU-free.
-- Paket rilis portabel ter-bundel `dist/KansoCast-v1.2.0-win64-portable.zip` + `dist/SHA256SUMS.txt`.
+- Seluruh **10 crate** workspace (`core-types`, `capture-win`, `audio-engine`, `compositor-gpu`, `encoder-output`, `plugin-runtime`, `kanso-modules`, `studio-core`, `studio-gpui`/`kansocast`, `studio-app`/`kansocast-classic`) lulus **131/131 unit & integrasi test** dengan **0 warning kompilator**.
+- Fitur inti anti-blunder & pemula (`v2.3.x`): Live Health Guard, `MoveMorph` transitions, Privacy Blur WGSL, 1-Click Privacy Panic Shield, Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), Master Bus `-14 LUFS`, `.kansobackup` (Zip-Slip protected), DPAPI/Keychain secrets, Pre-Flight Check 15d, Mic Loopback lokal (`MicLoopbackOutcome`), Auto Bitrate/Size ON-OFF, serta Mobile Webcam Wired/Wireless.
+- Verifikasi **18 modul *Zero-Bloat On-Demand*** (`NotInstalled` = 0 thread, 0 socket, 0 disk byte): **Kanso Island Assistant**, Stream Deck (+ mode Sakuga), Cast Device, AI SEO, Overlay Builder (+ **20 Overlay Studios**), Live Chat Pro, Audio Enhance Pro, Webcam Enhance WGSL, Auto Subtitle, PNGTuber, VRM 3D `wgpu`, Live2D Hybrid, Clip Trimmer & 9:16 Exporter, Soundboard & TTS, Auto Scene Switcher, Virtual Camera, Browser Source, serta Guest Collab.
+- Endurance Soak Harness `kanso_soak` memverifikasi RSS stabil, GPU NV12 render time, auto-reconnect stream, dan replay clip; Compatibility Matrix Test memverifikasi NVIDIA/AMD/Intel/CPU `libx264` & `SoftwareCompositor`.
+- Packaging portabel + installer NSIS LZMA (Windows) dan `.app` + `.dmg` (macOS ARM64) dengan `SHA256SUMS`.
 
-### Gerbang Eksternal Pra-Distribusi Publik Massal (Operasional / Manusia)
-1. **Penandatanganan Authenticode Komersial (EV/OV Certificate):** Menjalankan `package-release.ps1` dengan `KANSO_SIGN_PFX` agar SmartScreen Windows mempercayai binary secara global.
-2. **Burn-In Endurance Soak Test 12 Jam:** Pengujian live stream jangka panjang (12 jam nonstop) oleh operator manusia pada PC dengan target streaming riil (YouTube/Twitch) untuk validasi stabilitas thermal & jaringan ISP jangka panjang.
-3. **Public Beta Kreator (20–50 Tester Eksternal):** Uji lapangan di variasi hardware AMD AMF, Intel QSV, serta NVIDIA GPU seri berbeda untuk mengumpulkan umpan balik sebelum pengumuman launch v1.0 ke publik luas.
+### Gerbang Eksternal Pra-Distribusi Publik Massal (Operasional / Komunitas)
+1. **Penandatanganan Code Signing Gratis via SignPath Foundation:** Pengajuan open-source SigningPolicy di `signpath.org` agar SmartScreen Windows mempercayai binary CI `release.yml` secara global.
+2. **Burn-In Endurance Soak Test 12 Jam:** Pengujian live stream jangka panjang (12 jam nonstop) pada target streaming riil untuk validasi stabilitas thermal & jaringan ISP jangka panjang.
+3. **Public Beta Kreator (20–50 Tester Eksternal):** Uji lapangan pada GPU AMD AMF, Intel QSV, serta laptop non-NVIDIA lewat template **Hardware Test Report**.

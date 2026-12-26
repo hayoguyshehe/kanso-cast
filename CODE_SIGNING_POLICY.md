@@ -9,7 +9,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 - Only **KansoCast** first-party executables and installers built directly by GitHub Actions workflows in the public repository [`hayoguyshehe/kanso-cast`](https://github.com/hayoguyshehe/kanso-cast) are eligible for signing:
   - `kansocast.exe`
   - `KansoCast-v*-win64-setup.exe`
-- Third-party tools bundled at packaging time (such as unmodified upstream `ffmpeg.exe` and `ffprobe.exe` runtimes) and local developer builds are **excluded** and will never be submitted to or signed with the SignPath Foundation certificate.
+- Third-party tools bundled at packaging time (such as the unmodified upstream `ffmpeg.exe` runtime) and local developer builds are **excluded** and will never be submitted to or signed with the SignPath Foundation certificate.
 - Every release build produces `SHA256SUMS.txt` alongside the portable archive and Windows installer so users can independently verify artifact integrity.
 
 ## Build Provenance & Team Governance
@@ -23,7 +23,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 ## Privacy Policy
 
 - **Zero Telemetry & Zero Analytics:** KansoCast collects **no telemetry, no usage tracking, no ads, and no automatic background crash uploads**.
-- **Local-First Secrets & Configuration:** Stream keys and service tokens are stored exclusively on the user's machine and encrypted at rest using Windows DPAPI (`CryptProtectData`). Diagnostic exports and `.kansobackup` preset backups automatically redact sensitive credentials.
+- **Local-First Secrets & Configuration:** Stream keys and service tokens are stored exclusively on the user's machine and encrypted at rest using Windows DPAPI (`CryptProtectData`) on Windows and **macOS Keychain** (`security-framework`) on macOS. Diagnostic exports and `.kansobackup` preset backups automatically redact sensitive credentials.
 - **Explicit Network Activity Only:** Network connections are made only when explicitly configured or triggered by the user (live streaming RTMP/RTMPS/SRT ingest, user-enabled companion modules such as Live Chat / Cast / Stream Deck on local LAN with per-session tokens, BYOK AI requests, or user-initiated HTTPS release update checks).
 
 ## Open-Source & Malware-Free Compliance

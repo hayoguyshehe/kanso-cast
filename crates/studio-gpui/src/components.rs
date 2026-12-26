@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Window, div,
+    App, BoxShadow, Context, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Window, div,
     prelude::*, px,
 };
 
@@ -18,6 +18,8 @@ pub struct StudioTooltip {
     pub recessed_bg: Hsla,
     pub mono_family: SharedString,
     pub radius_btn: f32,
+    pub sakuga: bool,
+    pub sakuga_shade: Hsla,
 }
 
 impl gpui::Render for StudioTooltip {
@@ -26,9 +28,12 @@ impl gpui::Render for StudioTooltip {
             .px_2()
             .py_1()
             .bg(self.bg)
-            .border(px(1.0))
+            .border(px(if self.sakuga { 2.0 } else { 1.0 }))
             .border_color(self.border)
-            .rounded(px(self.radius_btn.min(6.0)))
+            .rounded(px(if self.sakuga { 9.0 } else { self.radius_btn.min(6.0) }))
+            .when(self.sakuga, |el| {
+                el.shadow(vec![BoxShadow::new(px(3.0), px(3.0), self.sakuga_shade)])
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -36,7 +41,11 @@ impl gpui::Render for StudioTooltip {
             .child(
                 div()
                     .text_size(px(10.5))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(if self.sakuga {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
                     .text_color(self.fg)
                     .child(self.label),
             )
@@ -72,6 +81,8 @@ pub fn with_tooltip(
     let recessed_bg = t.recessed_bg;
     let mono_family = t.mono_family.clone();
     let radius_btn = t.radius_btn;
+    let sakuga = t.is_sakuga();
+    let sakuga_shade = t.sakuga_shade;
     el.tooltip_show_delay(Duration::from_millis(320))
         .tooltip(move |_, cx: &mut App| {
             let mf = mono_family.clone();
@@ -85,6 +96,8 @@ pub fn with_tooltip(
                 recessed_bg,
                 mono_family: mf,
                 radius_btn,
+                sakuga,
+                sakuga_shade,
             })
             .into()
         })
@@ -112,7 +125,20 @@ pub fn section_heading(
     _accent: Hsla,
 ) -> Div {
     let title: SharedString = title.into();
-    let icon_node = if t.is_brutalist() {
+    let icon_node = if t.is_sakuga() {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px_1p5()
+            .py_0p5()
+            .bg(t.bg_control)
+            .border_2()
+            .border_color(t.border)
+            .rounded(px(8.0))
+            .shadow(t.btn_shadow())
+            .child(ph_icon(icon, 12.5, t.accent))
+    } else if t.is_brutalist() {
         div()
             .flex()
             .items_center()
@@ -167,7 +193,7 @@ pub fn pill_button(
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
     let (bg, fg, border_col) = if active {
-        if t.is_brutalist() {
+        if t.is_brutalist() || t.is_sakuga() {
             (accent, t.on_accent, t.border)
         } else if t.is_craft() || t.is_console() {
             (
@@ -197,6 +223,7 @@ pub fn pill_button(
         .border(t.border_w)
         .border_color(border_col)
         .rounded(px(t.radius_btn))
+        .shadow(t.btn_shadow())
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(11.5))
         .text_color(fg)
@@ -215,7 +242,7 @@ pub fn pill_icon_button(
     let label: SharedString = label.into();
     let has_label = !label.is_empty();
     let (bg, fg, border_col) = if active {
-        if t.is_brutalist() {
+        if t.is_brutalist() || t.is_sakuga() {
             (accent, t.on_accent, t.border)
         } else if t.is_craft() || t.is_console() {
             (
@@ -245,6 +272,7 @@ pub fn pill_icon_button(
         .border(t.border_w)
         .border_color(border_col)
         .rounded(px(t.radius_btn))
+        .shadow(t.btn_shadow())
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(11.5))
         .text_color(fg)
@@ -277,8 +305,13 @@ pub fn cta_button(
         .cursor_pointer()
         .bg(fill)
         .border(t.border_w)
-        .border_color(if t.is_brutalist() { t.border } else { fill })
+        .border_color(if t.is_brutalist() || t.is_sakuga() {
+            t.border
+        } else {
+            fill
+        })
         .rounded(px(t.radius_btn))
+        .shadow(t.btn_shadow())
         .font_weight(FontWeight::BOLD)
         .text_size(px(12.0))
         .text_color(t.on_accent)
@@ -294,7 +327,7 @@ pub fn badge_chip(
     solid_in_brutal: bool,
 ) -> Div {
     let label: SharedString = label.into();
-    let (bg, fg, border_col) = if solid_in_brutal && t.is_brutalist() {
+    let (bg, fg, border_col) = if solid_in_brutal && (t.is_brutalist() || t.is_sakuga()) {
         (accent, t.on_accent, t.border)
     } else if t.is_craft() || t.is_console() {
         (
@@ -306,7 +339,11 @@ pub fn badge_chip(
         (
             ThemeTokens::tint(accent, 0.16),
             accent,
-            if t.is_brutalist() { t.border } else { accent },
+            if t.is_brutalist() || t.is_sakuga() {
+                t.border
+            } else {
+                accent
+            },
         )
     };
     div()
@@ -321,6 +358,7 @@ pub fn badge_chip(
         .border(t.border_w)
         .border_color(border_col)
         .rounded(px(t.radius_btn))
+        .when(t.is_sakuga(), |el| el.shadow(t.btn_shadow()))
         .font_weight(FontWeight::BOLD)
         .text_size(px(10.5))
         .text_color(fg)
@@ -431,7 +469,7 @@ pub fn status_led_pill(
 ) -> Div {
     let label: SharedString = label.into();
     let (bg, border_col, fg) = if active {
-        if t.is_brutalist() {
+        if t.is_brutalist() || t.is_sakuga() {
             (led_col, t.border, t.on_accent)
         } else {
             (
@@ -443,7 +481,7 @@ pub fn status_led_pill(
     } else {
         (t.recessed_bg, t.card_border, t.muted)
     };
-    let dot_fill = if active && t.is_brutalist() {
+    let dot_fill = if active && (t.is_brutalist() || t.is_sakuga()) {
         t.on_accent
     } else {
         led_col

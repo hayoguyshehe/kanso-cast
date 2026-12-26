@@ -13,6 +13,7 @@ KansoCast itself is licensed under the **MIT License** ([LICENSE](LICENSE)) and 
   - `ringbuf` (`https://github.com/agerasev/ringbuf`, MIT OR Apache-2.0) — lock-free SPSC audio capture & monitor ring buffers.
 - **Audio Noise Suppression:** `nnnoiseless` (BSD-3-Clause).
 - **Icons:** Phosphor Icons (`Phosphor.ttf`, MIT License).
+- **Sakuga Anime UI/UX & Motion Reference:** [`finktheartist/sakuga-vfx`](https://github.com/finktheartist/sakuga-vfx) (MIT License) — anime control palette tokens, spring/on-twos motion choreography, Yutapon cel debris & katakana SFX design language adapted cleanly into KansoCast's Sakuga GPUI themes, Overlay Studio #20, and Touch Stream Deck.
 
 ## External Media Runtime (`runtime/ffmpeg.exe`, `KansoCast.app/Contents/Resources/runtime/ffmpeg`)
 KansoCast spawns `ffmpeg` strictly as an external CLI subprocess communicating over OS pipes (Named Pipes on Windows, POSIX FIFOs on macOS/Linux). (`ffprobe` is excluded from end-user distribution bundles to keep downloads lightweight.):

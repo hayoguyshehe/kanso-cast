@@ -6,6 +6,7 @@ pub enum SkinStyle {
     Craft,
     Console,
     Anime,
+    Sakuga,
     Retro,
     Brutalist,
 }
@@ -15,6 +16,8 @@ pub fn theme_style(name: &str) -> SkinStyle {
         SkinStyle::Craft
     } else if name.contains("(Console)") {
         SkinStyle::Console
+    } else if name.contains("Sakuga") {
+        SkinStyle::Sakuga
     } else if name.contains("Neo-Brutalism") || name.contains("Brutal") {
         SkinStyle::Brutalist
     } else if name.contains("Retro") {
@@ -83,6 +86,7 @@ pub struct ThemeTokens {
     pub danger: Hsla,
     pub on_accent: Hsla,
     pub hard_ink: Hsla,
+    pub sakuga_shade: Hsla,
     pub radius_card: f32,
     pub radius_btn: f32,
     pub border_w: Pixels,
@@ -96,7 +100,7 @@ impl ThemeTokens {
         let dark = luminance(t.bg_root) < 128.0;
         let style = theme_style(&t.name);
         let (ok, warn, danger) = match style {
-            SkinStyle::Brutalist => {
+            SkinStyle::Brutalist | SkinStyle::Sakuga => {
                 if dark {
                     ([74, 222, 128], [255, 214, 64], [255, 108, 134])
                 } else {
@@ -135,6 +139,11 @@ impl ThemeTokens {
         } else {
             hsla_rgb(border_rgb)
         };
+        let sakuga_shade = if t.name.contains("Manga Ink") {
+            hsla_rgb([207, 210, 220])
+        } else {
+            hsla_rgb([184, 179, 255])
+        };
 
         let hairline = match style {
             SkinStyle::Craft => {
@@ -156,7 +165,9 @@ impl ThemeTokens {
         // 60:30:10 neutral card structure across styles: keep cards calm and structural.
         let card_border = match style {
             SkinStyle::Craft => hairline,
-            SkinStyle::Brutalist | SkinStyle::Console | SkinStyle::Retro => hsla_rgb(t.border),
+            SkinStyle::Brutalist | SkinStyle::Console | SkinStyle::Retro | SkinStyle::Sakuga => {
+                hsla_rgb(t.border)
+            }
             SkinStyle::Anime => hsla_rgb(mix_rgb(t.border, t.bg_control, 0.25)),
         };
 
@@ -181,6 +192,14 @@ impl ThemeTokens {
                 SkinStyle::Brutalist => (
                     0.0,
                     0.0,
+                    2.0,
+                    SharedString::from("Segoe UI"),
+                    SharedString::from("Consolas"),
+                    FontWeight::SEMIBOLD,
+                ),
+                SkinStyle::Sakuga => (
+                    13.0,
+                    10.0,
                     2.0,
                     SharedString::from("Segoe UI"),
                     SharedString::from("Consolas"),
@@ -225,6 +244,7 @@ impl ThemeTokens {
             danger: hsla_rgb(danger),
             on_accent,
             hard_ink,
+            sakuga_shade,
             radius_card,
             radius_btn,
             border_w: px(border_px),
@@ -250,12 +270,17 @@ impl ThemeTokens {
         self.style == SkinStyle::Retro
     }
 
+    pub fn is_sakuga(&self) -> bool {
+        self.style == SkinStyle::Sakuga
+    }
+
     pub fn style_label(&self) -> &'static str {
         match self.style {
             SkinStyle::Craft => "Craft",
             SkinStyle::Console => "Console",
             SkinStyle::Brutalist => "Neo-Brutal",
             SkinStyle::Retro => "Retro",
+            SkinStyle::Sakuga => "Sakuga",
             SkinStyle::Anime => "Anime",
         }
     }
@@ -264,8 +289,16 @@ impl ThemeTokens {
         with_alpha(color, alpha)
     }
 
+    pub fn btn_shadow(&self) -> Vec<BoxShadow> {
+        match self.style {
+            SkinStyle::Sakuga => vec![BoxShadow::new(px(2.0), px(3.0), self.sakuga_shade)],
+            _ => Vec::new(),
+        }
+    }
+
     pub fn card_shadow(&self) -> Vec<BoxShadow> {
         match self.style {
+            SkinStyle::Sakuga => vec![BoxShadow::new(px(4.0), px(5.0), self.sakuga_shade)],
             SkinStyle::Brutalist => vec![BoxShadow::new(px(4.0), px(4.0), self.hard_ink)],
             SkinStyle::Retro => vec![BoxShadow::new(
                 px(3.0),
@@ -301,6 +334,7 @@ impl ThemeTokens {
 
     pub fn modal_shadow(&self) -> Vec<BoxShadow> {
         match self.style {
+            SkinStyle::Sakuga => vec![BoxShadow::new(px(7.0), px(8.0), self.sakuga_shade)],
             SkinStyle::Brutalist => vec![BoxShadow::new(px(6.0), px(6.0), self.hard_ink)],
             SkinStyle::Retro => vec![BoxShadow::new(
                 px(5.0),
@@ -320,6 +354,7 @@ impl ThemeTokens {
 
     pub fn logo_shadow(&self) -> Vec<BoxShadow> {
         match self.style {
+            SkinStyle::Sakuga => vec![BoxShadow::new(px(3.0), px(3.0), self.sakuga_shade)],
             SkinStyle::Brutalist => vec![BoxShadow::new(px(3.0), px(3.0), self.hard_ink)],
             _ => Vec::new(),
         }
@@ -351,7 +386,7 @@ mod tests {
     #[test]
     fn style_mapping_and_tokens() {
         let builtins = core_types::builtin_themes();
-        assert_eq!(builtins.len(), 13);
+        assert_eq!(builtins.len(), 15);
         for th in &builtins {
             let tok = ThemeTokens::from_theme(th);
             if th.name.contains("(Craft)") {
@@ -360,6 +395,12 @@ mod tests {
             } else if th.name.contains("(Console)") {
                 assert_eq!(tok.style, SkinStyle::Console);
                 assert_eq!(tok.style_label(), "Console");
+            } else if th.name.contains("Sakuga") {
+                assert_eq!(tok.style, SkinStyle::Sakuga);
+                assert_eq!(tok.radius_card, 13.0);
+                assert_eq!(tok.border_w, px(2.0));
+                assert_eq!(tok.style_label(), "Sakuga");
+                assert!(!tok.btn_shadow().is_empty());
             } else if th.name.contains("Neo-Brutalism") {
                 assert_eq!(tok.style, SkinStyle::Brutalist);
                 assert_eq!(tok.radius_card, 0.0);

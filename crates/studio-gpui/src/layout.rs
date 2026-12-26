@@ -53,6 +53,7 @@ pub struct PersistedLayout {
     pub show_safe_zone: bool,
     pub show_canvas_handles: bool,
     pub snap_enabled: bool,
+    pub sakuga_vfx_enabled: bool,
 }
 
 impl Default for PersistedLayout {
@@ -73,6 +74,7 @@ impl Default for PersistedLayout {
             show_safe_zone: true,
             show_canvas_handles: true,
             snap_enabled: true,
+            sakuga_vfx_enabled: true,
         }
     }
 }

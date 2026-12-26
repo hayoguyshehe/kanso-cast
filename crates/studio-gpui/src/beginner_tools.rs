@@ -6,6 +6,7 @@ use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, s
 use crate::icons::{self, ph_icon};
 use crate::input::render_text_input;
 use crate::live_dock::WorkspaceMode;
+use crate::sakuga_vfx::SakugaFxKind;
 use crate::theme::{ThemeTokens, hsla_rgb};
 
 pub fn render_preflight_modal(
@@ -157,6 +158,7 @@ pub fn render_preflight_modal(
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let msg = this.controller.apply_beginner_audio_balance();
                                 this.preflight_report = Some(this.controller.run_preflight_check(false));
+                                this.trigger_sakuga_fx(SakugaFxKind::Zubaan);
                                 this.status_toast = Some((true, msg));
                                 cx.notify();
                             })),
@@ -352,6 +354,7 @@ pub fn render_preflight_modal(
                             match this.controller.apply_starter_scene_pack(kind) {
                                 Ok(n) => {
                                     this.selected_layer_id = None;
+                                    this.trigger_sakuga_fx(SakugaFxKind::Zubaan);
                                     this.status_toast = Some((
                                         true,
                                         format!("{n} adegan siap live dibuat! Tekan Ctrl+Z untuk batal."),
@@ -446,6 +449,7 @@ pub fn render_preflight_modal(
                                     "Rp 25.000",
                                     &format!("Tes alert donasi {prov} berhasil!"),
                                 );
+                                this.trigger_sakuga_fx(SakugaFxKind::Zubaan);
                                 this.status_toast = Some((
                                     true,
                                     "Simulasi donasi diputar (bunyi chime + plugin alert)!".to_string(),
