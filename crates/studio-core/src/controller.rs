@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use arc_swap::ArcSwapOption;
+pub use audio_engine::MicLoopbackOutcome;
 use audio_engine::{
     list_audio_processes, AudioEngine, GlobalHotkeyListener, HotkeyEvent, TrackSink,
 };
@@ -3551,6 +3552,14 @@ impl StudioController {
             .as_ref()
             .map(AudioEngine::mic_loopback_status)
             .unwrap_or((false, false, 0.0, DB_FLOOR))
+    }
+
+    pub fn mic_loopback_outcome(&self) -> MicLoopbackOutcome {
+        self.audio_engine
+            .lock()
+            .as_ref()
+            .map(AudioEngine::mic_loopback_outcome)
+            .unwrap_or(MicLoopbackOutcome::Idle)
     }
 
     pub fn has_echo_risk(&self) -> bool {

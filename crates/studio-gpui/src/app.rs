@@ -13,7 +13,9 @@ use gpui::{
     SharedString, Stateful, Window, div, img, prelude::*, px,
 };
 use smallvec::SmallVec;
-use studio_core::controller::{PreFlightReport, PreviewFrameBuffer, StudioController};
+use studio_core::controller::{
+    MicLoopbackOutcome, PreFlightReport, PreviewFrameBuffer, StudioController,
+};
 
 use crate::canvas_overlay::{
     apply_corner_resize, render_canvas_manipulation_overlay, snap_transform,
@@ -884,6 +886,7 @@ impl KansoCastApp {
                     } else {
                         this.inputs.blur();
                     }
+                    cx.stop_propagation();
                     cx.notify();
                 })),
             )
@@ -4832,15 +4835,13 @@ impl KansoCastApp {
         let mut list = div().w_full().flex().flex_col().gap_2();
         let echo_risk = self.controller.has_echo_risk();
         let (lb_rec, lb_play, lb_prog, lb_peak) = self.controller.mic_loopback_status();
-        let lb_label = if lb_rec {
-            format!("Rekam {:.0}%", lb_prog * 100.0)
-        } else if lb_play {
-            format!("Putar {:.0}%", lb_prog * 100.0)
-        } else if lb_peak > -58.0 {
-            format!("Mic {:.1} dB", lb_peak)
-        } else {
-            "Tes Mic 4d".to_string()
-        };
+        let lb_label = format_dock_mic_label(
+            lb_rec,
+            lb_play,
+            lb_prog,
+            lb_peak,
+            self.controller.mic_loopback_outcome(),
+        );
         list = list.child(
             studio_card(t, Some(if echo_risk { t.warn } else { t.accent2 }))
                 .child(
@@ -4888,8 +4889,14 @@ impl KansoCastApp {
                                 let (r, p, _, _) = this.controller.mic_loopback_status();
                                 if r || p {
                                     this.controller.stop_mic_loopback_test();
+                                    this.status_toast =
+                                        Some((true, "Tes mic lokal dihentikan.".to_string()));
                                 } else {
                                     this.controller.start_mic_loopback_test(4);
+                                    this.status_toast = Some((
+                                        true,
+                                        "Merekam mic 4 detik — silakan bicara lalu dengarkan putar balik lokal...".to_string(),
+                                    ));
                                 }
                                 cx.notify();
                             })),
@@ -6279,7 +6286,7 @@ impl KansoCastApp {
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(15.0))
                                     .text_color(t.text)
-                                    .child("Selamat Datang di KansoCast v2.0 (GPUI)"),
+                                    .child("Selamat Datang di KansoCast v2.3 (GPUI)"),
                             )
                             .child(
                                 div()
@@ -7241,6 +7248,28 @@ impl gpui::Render for KansoCastApp {
     }
 }
 
+/// Formats the compact Suara-dock microphone loopback button label without overflowing 1 row.
+pub(crate) fn format_dock_mic_label(
+    rec: bool,
+    play: bool,
+    prog: f32,
+    peak_db: f32,
+    outcome: MicLoopbackOutcome,
+) -> String {
+    if rec {
+        format!("Rekam {:.0}%", prog * 100.0)
+    } else if play {
+        format!("Putar {:.0}%", prog * 100.0)
+    } else {
+        match outcome {
+            MicLoopbackOutcome::CompletedAudible => format!("Mic {:.1} dB", peak_db),
+            MicLoopbackOutcome::CompletedSilent => "Mic Hening".to_string(),
+            MicLoopbackOutcome::NoMicDetected => "No Mic".to_string(),
+            MicLoopbackOutcome::Idle => "Tes Mic 4d".to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7265,5 +7294,30 @@ mod tests {
             ArmedAction::StopLive
         );
         assert_ne!(MergedDeckTab::Scenes, MergedDeckTab::Layers);
+
+        assert_eq!(
+            format_dock_mic_label(true, false, 0.5, -60.0, MicLoopbackOutcome::Idle),
+            "Rekam 50%"
+        );
+        assert_eq!(
+            format_dock_mic_label(false, true, 0.25, -18.0, MicLoopbackOutcome::CompletedAudible),
+            "Putar 25%"
+        );
+        assert_eq!(
+            format_dock_mic_label(false, false, 0.0, -9.5, MicLoopbackOutcome::CompletedAudible),
+            "Mic -9.5 dB"
+        );
+        assert_eq!(
+            format_dock_mic_label(false, false, 0.0, -60.0, MicLoopbackOutcome::CompletedSilent),
+            "Mic Hening"
+        );
+        assert_eq!(
+            format_dock_mic_label(false, false, 0.0, -60.0, MicLoopbackOutcome::NoMicDetected),
+            "No Mic"
+        );
+        assert_eq!(
+            format_dock_mic_label(false, false, 0.0, 0.0, MicLoopbackOutcome::Idle),
+            "Tes Mic 4d"
+        );
     }
 }

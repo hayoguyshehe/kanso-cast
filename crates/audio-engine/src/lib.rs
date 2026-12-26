@@ -113,7 +113,16 @@ impl ChannelBuffer {
     }
 }
 
-#[derive(Default)]
+/// Outcome of the most recent local-only microphone loopback check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MicLoopbackOutcome {
+    #[default]
+    Idle,
+    CompletedAudible,
+    CompletedSilent,
+    NoMicDetected,
+}
+
 struct MicLoopbackState {
     recording_remaining_frames: usize,
     total_frames: usize,
@@ -121,6 +130,21 @@ struct MicLoopbackState {
     playback_cursor: usize,
     playing_back: bool,
     peak_db: f32,
+    last_outcome: MicLoopbackOutcome,
+}
+
+impl Default for MicLoopbackState {
+    fn default() -> Self {
+        Self {
+            recording_remaining_frames: 0,
+            total_frames: 0,
+            captured_stereo: Vec::new(),
+            playback_cursor: 0,
+            playing_back: false,
+            peak_db: DB_FLOOR,
+            last_outcome: MicLoopbackOutcome::Idle,
+        }
+    }
 }
 
 impl MicLoopbackState {
@@ -134,6 +158,7 @@ impl MicLoopbackState {
         self.playback_cursor = 0;
         self.playing_back = false;
         self.peak_db = DB_FLOOR;
+        self.last_outcome = MicLoopbackOutcome::Idle;
     }
 
     fn stop(&mut self) {
@@ -141,6 +166,8 @@ impl MicLoopbackState {
         self.playing_back = false;
         self.playback_cursor = 0;
         self.captured_stereo.clear();
+        self.peak_db = DB_FLOOR;
+        self.last_outcome = MicLoopbackOutcome::Idle;
     }
 
     fn wants_monitor_warmup(&self) -> bool {
@@ -151,6 +178,11 @@ impl MicLoopbackState {
 
     fn abort_no_mic(&mut self) {
         self.stop();
+        self.last_outcome = MicLoopbackOutcome::NoMicDetected;
+    }
+
+    fn outcome(&self) -> MicLoopbackOutcome {
+        self.last_outcome
     }
 
     fn record_chunk(&mut self, stereo_samples: &[f32]) {
@@ -190,6 +222,11 @@ impl MicLoopbackState {
             self.playing_back = false;
             self.playback_cursor = 0;
             self.captured_stereo.clear();
+            self.last_outcome = if self.peak_db > DB_FLOOR + 2.0 {
+                MicLoopbackOutcome::CompletedAudible
+            } else {
+                MicLoopbackOutcome::CompletedSilent
+            };
         }
         true
     }
@@ -397,6 +434,11 @@ impl AudioEngine {
     /// Returns `(is_recording, is_playing, progress_0_to_1, measured_peak_db)`.
     pub fn mic_loopback_status(&self) -> (bool, bool, f32, f32) {
         self.shared.mic_loopback.lock().status()
+    }
+
+    /// Returns the outcome of the most recent local-only microphone loopback check.
+    pub fn mic_loopback_outcome(&self) -> MicLoopbackOutcome {
+        self.shared.mic_loopback.lock().outcome()
     }
 
     /// Detects beginner echo feedback risk (Mic channel monitor enabled directly to desktop speaker output).
@@ -1335,5 +1377,44 @@ mod tests {
         assert!(lb.status().0);
         lb.abort_no_mic();
         assert_eq!(lb.status(), (false, false, 0.0, DB_FLOOR));
+    }
+
+    #[test]
+    fn mic_loopback_default_starts_at_db_floor_and_idle() {
+        let mut lb = MicLoopbackState::default();
+        assert_eq!(lb.status(), (false, false, 0.0, DB_FLOOR));
+        assert_eq!(lb.outcome(), MicLoopbackOutcome::Idle);
+
+        // Silent recording finishes with CompletedSilent and DB_FLOOR peak.
+        lb.start(2);
+        let silence = vec![0.0f32; CHUNK_SAMPLES];
+        for _ in 0..200 {
+            lb.record_chunk(&silence);
+        }
+        let mut mon = vec![0.0f32; CHUNK_SAMPLES];
+        while lb.pop_playback_into(&mut mon) {}
+        assert_eq!(lb.status(), (false, false, 0.0, DB_FLOOR));
+        assert_eq!(lb.outcome(), MicLoopbackOutcome::CompletedSilent);
+
+        // Audible recording finishes with CompletedAudible and measured peak > -15 dB.
+        lb.start(2);
+        let tone = vec![0.25f32; CHUNK_SAMPLES];
+        for _ in 0..200 {
+            lb.record_chunk(&tone);
+        }
+        while lb.pop_playback_into(&mut mon) {}
+        let (_, _, _, peak_db) = lb.status();
+        assert!(peak_db > -15.0);
+        assert_eq!(lb.outcome(), MicLoopbackOutcome::CompletedAudible);
+
+        // abort_no_mic sets NoMicDetected and resets status to DB_FLOOR.
+        lb.start(2);
+        lb.abort_no_mic();
+        assert_eq!(lb.status(), (false, false, 0.0, DB_FLOOR));
+        assert_eq!(lb.outcome(), MicLoopbackOutcome::NoMicDetected);
+
+        // stop() clears outcome back to Idle.
+        lb.stop();
+        assert_eq!(lb.outcome(), MicLoopbackOutcome::Idle);
     }
 }

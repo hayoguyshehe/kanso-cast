@@ -1,5 +1,5 @@
 use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
-use studio_core::controller::StarterScenePackKind;
+use studio_core::controller::{MicLoopbackOutcome, StarterScenePackKind};
 
 use crate::app::KansoCastApp;
 use crate::components::{badge_chip, cta_button, pill_button, pill_icon_button, studio_card};
@@ -75,15 +75,13 @@ pub fn render_preflight_modal(
                     )
             };
 
-            let lb_btn_lbl = if lb_rec {
-                format!("Merekam Mic... {:.0}%", lb_prog * 100.0)
-            } else if lb_play {
-                format!("Memutar Balik... {:.0}% ({:.1} dB)", lb_prog * 100.0, lb_peak)
-            } else if lb_peak > -58.0 {
-                format!("Rekam Tes Mic 4d (Terakhir {:.1} dB)", lb_peak)
-            } else {
-                "Rekam Tes Mic 4 Detik -> Putar Balik".to_string()
-            };
+            let lb_btn_lbl = format_preflight_mic_label(
+                lb_rec,
+                lb_play,
+                lb_prog,
+                lb_peak,
+                app.controller.mic_loopback_outcome(),
+            );
 
             studio_card(t, Some(t.accent))
                 .child(
@@ -131,11 +129,18 @@ pub fn render_preflight_modal(
                                 t.accent2,
                             )
                             .flex_1()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if lb_rec || lb_play {
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let (r, p, _, _) = this.controller.mic_loopback_status();
+                                if r || p {
                                     this.controller.stop_mic_loopback_test();
+                                    this.status_toast =
+                                        Some((true, "Tes mic lokal dihentikan.".to_string()));
                                 } else {
                                     this.controller.start_mic_loopback_test(4);
+                                    this.status_toast = Some((
+                                        true,
+                                        "Merekam mic 4 detik — silakan bicara lalu dengarkan putar balik lokal...".to_string(),
+                                    ));
                                 }
                                 cx.notify();
                             })),
@@ -677,4 +682,71 @@ pub fn render_session_recap_modal(
                         })),
                 ),
         )
+}
+
+/// Formats the Pre-Flight modal microphone loopback button label from live progress and outcome.
+pub(crate) fn format_preflight_mic_label(
+    rec: bool,
+    play: bool,
+    prog: f32,
+    peak_db: f32,
+    outcome: MicLoopbackOutcome,
+) -> String {
+    if rec {
+        format!("Merekam Mic... {:.0}%", prog * 100.0)
+    } else if play {
+        format!("Memutar Balik... {:.0}% ({:.1} dB)", prog * 100.0, peak_db)
+    } else {
+        match outcome {
+            MicLoopbackOutcome::CompletedAudible => {
+                format!("Rekam Tes Mic 4d (Terakhir {:.1} dB)", peak_db)
+            }
+            MicLoopbackOutcome::CompletedSilent => {
+                "Tes Selesai: Mic Hening (-60 dB) — Cek Input".to_string()
+            }
+            MicLoopbackOutcome::NoMicDetected => {
+                "Mikrofon Tidak Terdeteksi — Cek Perangkat".to_string()
+            }
+            MicLoopbackOutcome::Idle => "Rekam Tes Mic 4 Detik -> Putar Balik".to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preflight_mic_label_formats_all_loopback_states() {
+        assert_eq!(
+            format_preflight_mic_label(true, false, 0.42, -60.0, MicLoopbackOutcome::Idle),
+            "Merekam Mic... 42%"
+        );
+        assert_eq!(
+            format_preflight_mic_label(
+                false,
+                true,
+                0.75,
+                -14.2,
+                MicLoopbackOutcome::CompletedAudible
+            ),
+            "Memutar Balik... 75% (-14.2 dB)"
+        );
+        assert_eq!(
+            format_preflight_mic_label(false, false, 0.0, -12.4, MicLoopbackOutcome::CompletedAudible),
+            "Rekam Tes Mic 4d (Terakhir -12.4 dB)"
+        );
+        assert_eq!(
+            format_preflight_mic_label(false, false, 0.0, -60.0, MicLoopbackOutcome::CompletedSilent),
+            "Tes Selesai: Mic Hening (-60 dB) — Cek Input"
+        );
+        assert_eq!(
+            format_preflight_mic_label(false, false, 0.0, -60.0, MicLoopbackOutcome::NoMicDetected),
+            "Mikrofon Tidak Terdeteksi — Cek Perangkat"
+        );
+        // Idle never leaks "0.0 dB" even if a stale 0.0 float is passed.
+        let idle = format_preflight_mic_label(false, false, 0.0, 0.0, MicLoopbackOutcome::Idle);
+        assert_eq!(idle, "Rekam Tes Mic 4 Detik -> Putar Balik");
+        assert!(!idle.contains("0.0 dB"));
+    }
 }

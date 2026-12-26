@@ -1004,7 +1004,7 @@ pub fn render_command_palette(
                         .text_size(px(10.5))
                         .text_color(t.muted)
                         .child("↑↓ Navigasi • Enter Jalankan • Ctrl+K Tutup")
-                        .child("Command Palette • KansoCast v2"),
+                        .child("Command Palette • KansoCast v2.3"),
                 ),
         )
 }

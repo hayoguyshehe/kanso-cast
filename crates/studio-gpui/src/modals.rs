@@ -1677,6 +1677,7 @@ pub fn render_shortcuts_modal(
                                 this.inputs.set("cmd.query", "");
                                 this.inputs.focus("cmd.query", "");
                                 window.focus(&this.focus_handle, cx);
+                                cx.stop_propagation();
                                 cx.notify();
                             })),
                         )
