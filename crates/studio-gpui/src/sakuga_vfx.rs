@@ -1,8 +1,25 @@
 use std::time::{Duration, Instant};
 
-use gpui::{BoxShadow, Div, FontWeight, div, prelude::*, px};
+use gpui::{BoxShadow, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::theme::{ThemeTokens, with_alpha};
+
+fn sfx_font_family(t: &ThemeTokens) -> SharedString {
+    #[cfg(windows)]
+    {
+        let _ = t;
+        SharedString::from("Yu Gothic UI")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = t;
+        SharedString::from("Hiragino Sans")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        t.font_family.clone()
+    }
+}
 
 pub const MAX_ACTIVE_BURSTS: usize = 4;
 
@@ -105,8 +122,8 @@ impl SakugaVfxState {
             kind,
             spawned_at: now,
             seed,
-            anchor_x_frac: 0.50 + x_slot * 0.08,
-            anchor_y_frac: 0.14 + y_slot * 0.04,
+            anchor_x_frac: 0.46 + x_slot * 0.07,
+            anchor_y_frac: 0.21 + y_slot * 0.04,
         });
     }
 
@@ -332,6 +349,7 @@ pub fn render_sakuga_vfx_layer(
                 )
                 .child(
                     div()
+                        .font_family(sfx_font_family(t))
                         .text_size(px(13.5))
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(with_alpha(t.text, fade))

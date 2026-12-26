@@ -764,19 +764,27 @@ impl KansoCastApp {
             .items_center()
             .justify_center()
             .size(px(28.0))
-            .bg(if t.is_brutalist() {
+            .bg(if t.is_brutalist() || t.is_sakuga() {
                 t.accent
             } else {
                 t.recessed_bg
             })
             .border(t.border_w)
-            .border_color(if t.is_brutalist() { t.border } else { t.accent })
+            .border_color(if t.is_brutalist() || t.is_sakuga() {
+                t.border
+            } else {
+                t.accent
+            })
             .rounded(px(t.radius_btn))
             .shadow(t.logo_shadow())
             .child(ph_icon(
                 icons::SPARKLE,
                 14.0,
-                if t.is_brutalist() { t.on_accent } else { t.accent },
+                if t.is_brutalist() || t.is_sakuga() {
+                    t.on_accent
+                } else {
+                    t.accent
+                },
             ));
 
         let focus_active = self.is_focus_active();
@@ -1112,12 +1120,12 @@ impl KansoCastApp {
             } else {
                 t.bg_panel
             })
-            .border(if t.is_brutalist() {
+            .border(if t.is_brutalist() || t.is_sakuga() {
                 px(2.5)
             } else {
                 t.border_w
             })
-            .border_color(if t.is_brutalist() {
+            .border_color(if t.is_brutalist() || t.is_sakuga() {
                 t.border
             } else {
                 badge_col
@@ -2370,7 +2378,7 @@ impl KansoCastApp {
                 let cur_vis = layer.visibility;
 
                 let row_bg = if is_sel {
-                    if t.is_brutalist() {
+                    if t.is_brutalist() || t.is_sakuga() {
                         t.accent
                     } else {
                         ThemeTokens::tint(t.accent, 0.14)
@@ -2378,14 +2386,14 @@ impl KansoCastApp {
                 } else {
                     t.bg_control
                 };
-                let row_border = if t.is_brutalist() {
+                let row_border = if t.is_brutalist() || t.is_sakuga() {
                     t.border
                 } else if is_sel {
                     t.accent
                 } else {
                     t.card_border
                 };
-                let txt_col = if is_sel && t.is_brutalist() {
+                let txt_col = if is_sel && (t.is_brutalist() || t.is_sakuga()) {
                     t.on_accent
                 } else if layer.enabled {
                     t.text
@@ -3591,12 +3599,16 @@ impl KansoCastApp {
         for (key, ic, lbl, col) in tabs {
             let active = self.active_dock_tab.as_ref() == key;
             let fg = if active {
-                if t.is_brutalist() { t.on_accent } else { col }
+                if t.is_brutalist() || t.is_sakuga() {
+                    t.on_accent
+                } else {
+                    col
+                }
             } else {
                 t.muted
             };
             let bg = if active {
-                if t.is_brutalist() {
+                if t.is_brutalist() || t.is_sakuga() {
                     col
                 } else {
                     ThemeTokens::tint(col, 0.16)
@@ -3605,7 +3617,11 @@ impl KansoCastApp {
                 t.bg_card
             };
             let b_col = if active {
-                if t.is_brutalist() { t.border } else { col }
+                if t.is_brutalist() || t.is_sakuga() {
+                    t.border
+                } else {
+                    col
+                }
             } else {
                 t.bg_card
             };
@@ -5842,14 +5858,14 @@ impl KansoCastApp {
         list.child(theme_card)
     }
 
-    fn render_theme_popover(&self, t: &ThemeTokens, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_theme_popover(&self, t: &ThemeTokens, vp_h: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let current = self.controller.active_theme();
         let cur_style = theme_style(&current.name);
         let themes = builtin_themes();
 
         let mut list = div()
             .id("pop-th-scroll")
-            .max_h(px(340.0))
+            .max_h(px((vp_h - 245.0).clamp(140.0, 340.0)))
             .w_full()
             .overflow_y_scroll()
             .flex()
@@ -5875,7 +5891,7 @@ impl KansoCastApp {
                         t.bg_card
                     })
                     .border(t.border_w)
-                    .border_color(if selected && !t.is_brutalist() {
+                    .border_color(if selected && !t.is_brutalist() && !t.is_sakuga() {
                         t.accent
                     } else {
                         t.card_border
@@ -7306,8 +7322,10 @@ impl gpui::Render for KansoCastApp {
             .when(self.output_popover_open, |el| {
                 el.child(render_output_popover(self, &t, &geom, vp_w, cx))
             })
-            .when(self.theme_menu_open, |el| el.child(self.render_theme_popover(&t, cx)))
-            .when(self.menu_open, |el| el.child(render_menu_popover(self, &t, cx)))
+            .when(self.theme_menu_open, |el| {
+                el.child(self.render_theme_popover(&t, vp_h, cx))
+            })
+            .when(self.menu_open, |el| el.child(render_menu_popover(self, &t, vp_h, cx)))
             .when(self.optimizer_open, |el| el.child(render_optimizer_modal(self, &t, cx)))
             .when(self.onboarding_open, |el| el.child(self.render_onboarding_modal(&t, cx)))
             .when(self.preflight_open, |el| {
@@ -7329,7 +7347,7 @@ impl gpui::Render for KansoCastApp {
                 ))
             })
             .when(self.cmd_palette_open, |el| {
-                el.child(render_command_palette(self, &t, cx))
+                el.child(render_command_palette(self, &t, vp_h, cx))
             })
             .when_some(perm_modal, |el, modal| el.child(modal))
             .when_some(

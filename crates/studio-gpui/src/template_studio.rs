@@ -1345,12 +1345,16 @@ pub fn render_overlay_builder(
     for (idx, lbl, col) in tab_items {
         let active = app.overlay_panel_tab == idx;
         let fg = if active {
-            if t.is_brutalist() { t.on_accent } else { col }
+            if t.is_brutalist() || t.is_sakuga() {
+                t.on_accent
+            } else {
+                col
+            }
         } else {
             t.muted
         };
         let bg = if active {
-            if t.is_brutalist() {
+            if t.is_brutalist() || t.is_sakuga() {
                 col
             } else {
                 ThemeTokens::tint(col, 0.16)
@@ -1359,7 +1363,11 @@ pub fn render_overlay_builder(
             t.bg_card
         };
         let b_col = if active {
-            if t.is_brutalist() { t.border } else { col }
+            if t.is_brutalist() || t.is_sakuga() {
+                t.border
+            } else {
+                col
+            }
         } else {
             t.bg_card
         };

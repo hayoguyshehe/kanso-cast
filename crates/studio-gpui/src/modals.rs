@@ -39,6 +39,7 @@ pub fn compute_popover_anchors(geom: &ComputedGeometry, vp_w: f32) -> (f32, f32,
 pub fn render_menu_popover(
     app: &KansoCastApp,
     t: &ThemeTokens,
+    vp_h: f32,
     cx: &mut Context<KansoCastApp>,
 ) -> Stateful<Div> {
     let profiles = app.controller.list_named_profiles();
@@ -134,7 +135,7 @@ pub fn render_menu_popover(
                 .top(px(54.0))
                 .right(px(12.0))
                 .w(px(330.0))
-                .max_h(px(520.0))
+                .max_h(px((vp_h - 72.0).clamp(240.0, 520.0)))
                 .overflow_y_scroll()
                 .p_3()
                 .bg(t.bg_panel)
@@ -905,7 +906,7 @@ pub fn render_source_add_popover(
         (
             "Teks / Lower Third",
             SourceKind::Text {
-                content: "KANSOCAST v2".to_string(),
+                content: "KANSOCAST v2.3".to_string(),
                 font_size: 30.0,
                 color: [248, 250, 252, 255],
                 bg_color: Some([20, 20, 20, 220]),

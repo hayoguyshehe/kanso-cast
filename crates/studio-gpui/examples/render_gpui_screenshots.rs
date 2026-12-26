@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use core_types::{
     CanvasPreset, ChatPlatform, LayerFilter, LayerTransform, LayerVisibility, SceneLayer,
@@ -9,6 +10,7 @@ use gpui::{AppContext, HeadlessAppContext, SharedString, px, size};
 use kansocast::KansoCastApp;
 use kansocast::live_dock::{LayoutPreset, LiveFeedTab, MergedDeckTab, WorkspaceMode};
 use kansocast::popouts::LiveFeedPopoutView;
+use kansocast::sakuga_vfx::SakugaFxKind;
 use studio_core::controller::StudioController;
 
 fn find_theme(name: &str) -> core_types::KansoTheme {
@@ -44,6 +46,9 @@ fn render_main_viewport(
             app.source_menu_open = false;
             app.app_audio_menu_open = false;
             app.shortcuts_open = false;
+            app.preflight_open = false;
+            app.recap_open = false;
+            app.template_gallery_open = false;
             app.active_module_tab = None;
             app.active_plugin_tab = None;
             app.focus_mode = false;
@@ -175,9 +180,164 @@ fn render_template_screenshots(
     Ok(())
 }
 
+fn render_showcase_screenshots(
+    cx: &mut HeadlessAppContext,
+    controller: &Arc<StudioController>,
+    out_dir: &PathBuf,
+    pip_id: &str,
+) -> anyhow::Result<()> {
+    // 7. Sakuga Paper Anime Theme + Active Pure Rust Zubaan Burst (1380x860)
+    let pip_7 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_07_sakuga_paper_vfx_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Sakuga Paper (Sakuga Anime)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("inspector");
+            app.selected_layer_id = Some(pip_7);
+            app.sakuga_vfx.enabled = true;
+            app.sakuga_vfx.spawn_at(
+                SakugaFxKind::Zubaan,
+                true,
+                Instant::now() - Duration::from_millis(140),
+            );
+            app.status_toast = Some((
+                true,
+                "Tema Sakuga Paper aktif — Efek Animasi Sakuga VFX: ON".to_string(),
+            ));
+        },
+    )?;
+
+    // 8. Sakuga Manga Ink Theme + 15-Theme 60:30:10 Picker & VFX Toggle (1380x860)
+    let pip_8 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_08_sakuga_manga_ink_theme_menu_1380x860.png"),
+        |app| {
+            app.controller
+                .set_theme(find_theme("Sakuga Manga Ink (Sakuga Anime)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("stream");
+            app.selected_layer_id = Some(pip_8);
+            app.theme_menu_open = true;
+            app.sakuga_vfx.enabled = true;
+        },
+    )?;
+
+    // 9. Beginner Toolkit: 15-Second Pre-Flight Check Modal (1380x860)
+    let pip_9 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_09_preflight_beginner_toolkit_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.selected_layer_id = Some(pip_9);
+            app.preflight_open = true;
+            app.preflight_tab = 0;
+            app.preflight_report = Some(app.controller.run_preflight_check(false));
+        },
+    )?;
+
+    // 10. Broadcast Overlay Gallery (20 Free Editable Templates incl. Sakuga-20) (1380x860)
+    let ovl_was_installed = controller.is_module_installed("mod.overlay-builder");
+    let _ = controller.install_module("mod.overlay-builder");
+    let prev_active_pack = controller.active_overlay_pack_id();
+    controller.set_active_overlay_pack(Some("pack-sakuga-vfx".to_string()));
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_10_overlay_gallery_20_templates_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.open_template_studio(true, 0);
+            app.overlay_template_category = SharedString::from("Anti-Mainstream");
+            app.selected_overlay_template_id = Some("tpl-sakuga-vfx".to_string());
+        },
+    )?;
+    controller.set_active_overlay_pack(prev_active_pack);
+    if !ovl_was_installed {
+        let _ = controller.uninstall_module("mod.overlay-builder");
+    }
+
+    // 11. Mobile Webcam (Wired USB ADB/scrcpy + Wireless Wi-Fi QR) Dock (1380x860)
+    let cast_was_installed = controller.is_module_installed("mod.cast-device");
+    let _ = controller.install_module("mod.cast-device");
+    let pip_11 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_11_mobile_webcam_qr_usb_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Alabaster Studio (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("discover");
+            app.active_module_tab = Some("mod.cast-device".to_string());
+            app.selected_layer_id = Some(pip_11);
+        },
+    )?;
+    if !cast_was_installed {
+        let _ = controller.uninstall_module("mod.cast-device");
+    }
+
+    // 12. Command Palette (Ctrl+K) Filtered Search in Sakuga Paper + Stream Controls (1380x860)
+    let pip_12 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_12_command_palette_ctrl_k_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Sakuga Paper (Sakuga Anime)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.active_dock_tab = SharedString::from("stream");
+            app.selected_layer_id = Some(pip_12);
+            app.cmd_palette_open = true;
+            app.cmd_selected_idx = 0;
+            app.inputs.set("cmd.query", "webcam");
+            app.inputs.focus("cmd.query", "webcam");
+        },
+    )?;
+
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let raw_args: Vec<String> = std::env::args().collect();
     let templates_mode = raw_args.iter().any(|a| a == "--templates");
+    let showcase_mode = raw_args.iter().any(|a| a == "--showcase");
     let out_dir = raw_args
         .iter()
         .skip(1)
@@ -258,6 +418,19 @@ fn main() -> anyhow::Result<()> {
 
     if templates_mode {
         render_template_screenshots(&mut cx, &controller, &out_dir)?;
+        controller.set_studio_mode(false);
+        controller.apply_profile_snapshot(original_profile);
+        if !chat_was_installed {
+            let _ = controller.uninstall_module("mod.live-chat-pro");
+        }
+        controller.save_profile();
+        controller.shutdown();
+        drop(cx);
+        return Ok(());
+    }
+
+    if showcase_mode {
+        render_showcase_screenshots(&mut cx, &controller, &out_dir, &pip_id)?;
         controller.set_studio_mode(false);
         controller.apply_profile_snapshot(original_profile);
         if !chat_was_installed {

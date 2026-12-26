@@ -169,6 +169,10 @@
     100% { transform: translateX(0) skewX(0); opacity: 1; }
   }
 
+  .exit-preview-btn {
+    display: none; position: fixed; top: 14px; left: 14px; z-index: 100000;
+  }
+  body.overlay-mode.manual-preview .exit-preview-btn { display: inline-flex; }
   canvas#sakugaCanvas {
     position: fixed; inset: 0; width: 100vw; height: 100vh;
     pointer-events: none; z-index: 99999;
@@ -258,6 +262,7 @@
 </div>
 
 <canvas id="sakugaCanvas"></canvas>
+<button class="sk-btn pri exit-preview-btn" id="btn-exit-preview" type="button">Keluar Preview (ESC)</button>
 
 <script>
 (() => {
@@ -441,7 +446,17 @@
     const host = document.getElementById('w-alerts');
     const card = document.createElement('div');
     card.className = 'alert-card';
-    card.innerHTML = `<span class="alert-pill">${tag}</span><div><div style="font-weight:900;font-size:12.5px;">${msg}</div></div>`;
+    const pill = document.createElement('span');
+    pill.className = 'alert-pill';
+    pill.textContent = tag;
+    const body = document.createElement('div');
+    const line = document.createElement('div');
+    line.style.fontWeight = '900';
+    line.style.fontSize = '12.5px';
+    line.textContent = msg;
+    body.appendChild(line);
+    card.appendChild(pill);
+    card.appendChild(body);
     host.prepend(card);
     while (host.children.length > 3) host.lastElementChild.remove();
     const r = card.getBoundingClientRect();
@@ -453,7 +468,11 @@
     const host = document.getElementById('w-chat');
     const row = document.createElement('div');
     row.className = 'chat-msg';
-    row.innerHTML = `<span class="chat-user">${user}:</span>${text}`;
+    const who = document.createElement('span');
+    who.className = 'chat-user';
+    who.textContent = user + ':';
+    row.appendChild(who);
+    row.appendChild(document.createTextNode(text));
     host.appendChild(row);
     while (host.children.length > 4) host.firstElementChild.remove();
     const r = row.getBoundingClientRect();
@@ -494,9 +513,19 @@
     spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 'スパッ!', 'slash');
   };
 
+  function setManualPreview(on) {
+    document.body.classList.toggle('overlay-mode', on);
+    document.body.classList.toggle('manual-preview', on);
+  }
   document.getElementById('btn-preview-mode').onclick = () => {
-    document.body.classList.toggle('overlay-mode');
+    setManualPreview(!document.body.classList.contains('overlay-mode'));
   };
+  document.getElementById('btn-exit-preview').onclick = () => setManualPreview(false);
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('manual-preview')) {
+      setManualPreview(false);
+    }
+  });
 
   document.getElementById('btn-copy-url').onclick = async () => {
     const q = new URLSearchParams({

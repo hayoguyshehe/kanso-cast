@@ -1,6 +1,10 @@
+<div align="center">
+
 # KansoCast
 
-**Zero-bloat, 100% Pure Rust live streaming & screen recording studio for Windows & macOS Apple Silicon (native GPUI + wgpu UI).**
+### Zero-Bloat, 100% Pure Rust Live Streaming & Recording Studio
+
+**Native GPUI + wgpu UI • Dual `16:9` + `9:16` Canvases • 15 WCAG Themes (incl. Sakuga Anime) • 20 Free Editable Overlay Studios • Zero Telemetry**
 
 [![Latest Release](https://img.shields.io/github/v/release/hayoguyshehe/kanso-cast?include_prereleases&style=flat-square&color=22d3ee)](https://github.com/hayoguyshehe/kanso-cast/releases)
 [![Release CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml)
@@ -12,39 +16,71 @@
 [![Good First Issues](https://img.shields.io/github/issues/hayoguyshehe/kanso-cast/good%20first%20issue?style=flat-square&color=7057ff&label=good%20first%20issues)](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)
 [![Support on Trakteer](https://img.shields.io/badge/Trakteer-Support%20Creator-be1e2d?style=flat-square)](https://trakteer.id/ngodingbareng/gift)
 
-Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** is a free, open-source live streaming & recording studio **inspired by [OBS Studio](https://obsproject.com/)** (and creator workflows popularized by Streamlabs), built from scratch in **100% Pure Rust** with zero telemetry, zero ads, and zero paywalls.
+[Download Beta](#download--verify-windows-64-bit--macos-apple-silicon) •
+[UI Showcase (12 Screens)](#visual-showcase-gallery-12-native-gpui-screens) •
+[KansoCast vs OBS](#kansocast-vs-obs-studio-vs-streamlabs-desktop) •
+[Performance](#key-capabilities--zero-lock-rust-performance) •
+[Build from Source](#build-from-source-100-pure-rust) •
+[Komunitas ID](#komunitas-kreator-anti-toxic-indonesia--global)
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/v23_01_ultrawide_2560x1080.png" alt="KansoCast Ultrawide 2560x1080 Obsidian Craft Studio" />
+      <br /><sub><strong>Obsidian Craft</strong> — Ultrawide 21:9 3-Column + Dual Right Dock</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/v23_07_sakuga_paper_vfx_1380x860.png" alt="KansoCast Sakuga Paper Anime Skin with Pure Rust Sakuga VFX" />
+      <br /><sub><strong>Sakuga Paper (Anime)</strong> — Cel-Shaded UI + Pure Rust VFX (<code>ズバァン!!</code>)</sub>
+    </td>
+  </tr>
+</table>
+
+</div>
 
 ---
+
+Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simplicity, elimination of clutter), **KansoCast** is a free, open-source live streaming & screen recording studio **inspired by [OBS Studio](https://obsproject.com/)** (and creator workflows popularized by Streamlabs), built from scratch in **100% Pure Rust** with zero telemetry, zero ads, and zero paywalls.
 
 ## What is KansoCast?
 
-**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, and **18 zero-bloat opt-in creator modules** (Kanso Island Assistant, PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Mobile Webcam Wired/Wireless & Cast, Touch Stream Deck), plus a 15-second beginner Pre-Flight Check and ON/OFF Auto Bitrate + Auto Stream Size that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
+**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, **15 WCAG-verified UI skins** (including **Sakuga Paper** & **Sakuga Manga Ink** with optional Pure Rust cel micro-VFX), and **18 zero-bloat opt-in creator modules** (Kanso Island Assistant, PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Mobile Webcam Wired/Wireless & Cast, Touch Stream Deck), plus a 15-second beginner Pre-Flight Check and ON/OFF Auto Bitrate + Auto Stream Size that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
 
 ---
 
-## Quick Navigation
+## Visual Showcase Gallery (12 Native GPUI Screens)
 
-- [Gallery (Native GPUI v2.3 UI)](#gallery-native-gpui-v23-ui)
-- [KansoCast vs OBS Studio vs Streamlabs Desktop](#kansocast-vs-obs-studio-vs-streamlabs-desktop)
-- [Key Capabilities & Zero-Lock Rust Performance](#key-capabilities--zero-lock-rust-performance)
-- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
-- [Public Roadmap & How to Contribute](#public-roadmap--how-to-contribute)
-- [Download & Verify (Windows 64-bit & macOS Apple Silicon)](#download--verify-windows-64-bit--macos-apple-silicon)
-- [Build From Source (100% Pure Rust)](#build-from-source-100-pure-rust)
-- [Komunitas Kreator Anti-Toxic (Indonesia & Global)](#komunitas-kreator-anti-toxic-indonesia--global)
-- [License & Voluntary Support](#license--voluntary-support)
+### 1. Flagship Workspaces & Sakuga Anime Skins
 
----
-
-## Gallery (Native GPUI v2.3 UI)
-
-| Ultrawide 21:9 (3-Column + Dual Dock) | Standard Desktop (Direct Canvas Edit & 1/3 Snap) |
+| Ultrawide 21:9 (`2560×1080`) — 3-Column + Dual Dock | Standard Desktop (`1380×860`) — Direct Canvas Edit & 1/3 Snap |
 |---|---|
 | ![KansoCast Ultrawide 2560x1080](docs/screenshots/v23_01_ultrawide_2560x1080.png) | ![KansoCast Canvas Edit 1380x860](docs/screenshots/v23_05_standard_1380x860_canvas_edit.png) |
 
-| Vertical Monitor (`1080×1920`) | Detached Monitor-2 Live Feed Popout (`420×760`) |
+| `Sakuga Paper (Anime)` — Pure Rust VFX (`ズバァン!!`) | `Sakuga Manga Ink` — 15-Theme 60:30:10 Picker & VFX Toggle |
 |---|---|
-| ![KansoCast Portrait 1080x1920](docs/screenshots/v23_02_portrait_1080x1920.png) | ![KansoCast Live Feed Popout 420x760](docs/screenshots/v23_06_popout_live_feed_420x760.png) |
+| ![KansoCast Sakuga Paper VFX 1380x860](docs/screenshots/v23_07_sakuga_paper_vfx_1380x860.png) | ![KansoCast Sakuga Manga Ink Theme Picker 1380x860](docs/screenshots/v23_08_sakuga_manga_ink_theme_menu_1380x860.png) |
+
+### 2. Beginner Toolkit, 20 Overlay Studios, Mobile Webcam & `Ctrl+K`
+
+| 15-Second Pre-Flight Check, Mic Loopback & Auto-Balance | 20 Free Broadcast Overlay Studios (incl. `Sakuga-20`) |
+|---|---|
+| ![KansoCast Beginner Pre-Flight Check 1380x860](docs/screenshots/v23_09_preflight_beginner_toolkit_1380x860.png) | ![KansoCast 20 Free Overlay Studios 1380x860](docs/screenshots/v23_10_overlay_gallery_20_templates_1380x860.png) |
+
+| Mobile Webcam (Wired USB ADB / `scrcpy` + Wi-Fi QR) | `Ctrl+K` Command Palette + Live Auto Bitrate/Size Controls |
+|---|---|
+| ![KansoCast Mobile Webcam Wired Wireless QR 1380x860](docs/screenshots/v23_11_mobile_webcam_qr_usb_1380x860.png) | ![KansoCast Command Palette Ctrl+K 1380x860](docs/screenshots/v23_12_command_palette_ctrl_k_1380x860.png) |
+
+### 3. Responsive Multi-Screen, Half-Snap & Monitor-2 Popouts
+
+| Vertical Monitor (`1080×1920`) On-Air | Laptop (`1280×720`) `Field Console` On-Air |
+|---|---|
+| ![KansoCast Portrait 1080x1920](docs/screenshots/v23_02_portrait_1080x1920.png) | ![KansoCast Laptop 1280x720 On-Air](docs/screenshots/v23_04_laptop_1280x720_onair.png) |
+
+| Half-Screen Windows Snap (`960×1040`) Merged Deck | Detached Monitor-2 Live Feed Popout (`420×760`) |
+|---|---|
+| ![KansoCast Half-Screen 960x1040](docs/screenshots/v23_03_halfscreen_960x1040.png) | ![KansoCast Live Feed Popout 420x760](docs/screenshots/v23_06_popout_live_feed_420x760.png) |
 
 ---
 
@@ -77,19 +113,19 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
     - **`fast_image_resize`** Bilinear SIMD preview downscaling (`Cykooz/fast_image_resize`): **2.263 ms/frame** anti-aliased `1080p -> 540p` scaling.
 - **Audio Engine + RNNoise AI Denoise:**
   - Low-latency mixer with horizontal 25-segment LED VU meters & faders (double-click any fader to reset to 100% Unity), per-channel DSP (**RNNoise**, Gate, Compressor, De-esser, Limiter), 6-track VOD separation, Per-App WASAPI Process Loopback capture, and global hotkeys.
-- **4-Tier Responsive GPUI Layout + Multi-Monitor Popouts:**
+- **4-Tier Responsive GPUI Layout + 15 WCAG Themes & Optional Sakuga Anime UI/UX:**
   - Adapts automatically across **Ultrawide (21:9)**, **Standard (16:9 / 16:10)**, **Half-Screen 50% Windows Snap (`960×1040` / `760×580` min)**, and **Vertical Portrait (`1080×1920`)** with persistent splitter sizing (`layout_v2.json`).
+  - Choose across 15 WCAG-verified skins (`Craft`, `Console`, `Anime`, `Sakuga`, `Retro`, `Neo-Brutalism`) including **`Sakuga Paper`** & **`Sakuga Manga Ink`** inspired by MIT-licensed `sakuga-vfx`, with optional **ON/OFF** Pure Rust cel micro-VFX & brushed katakana SFX stamps (`ドン!`, `ズバァン!!`, `シュンッ!`, `キラッ!`).
   - Direct canvas layer drag/resize with magnetic alignment snap guides (`0% / 33.3% / 50% / 66.7% / 100%`), 2-click armed destructive safety guards, `Ctrl+K` Command Palette, native shortcuts modal (`?` / `F1`), and detached **Live Feed** + **Program Projector** popout windows.
 - **Live Adaptive Streaming & Beginner Streamer Toolkit:**
   - Independent live **ON/OFF Auto Bitrate** + **ON/OFF Auto Stream Size** (`MatchCanvas`, `1080p`, `720p`, `540p`, `480p`) toggleable mid-stream without stopping broadcast, with anti-reconnect hysteresis (`>= 12` clean windows) to prevent RTMP spam drops.
   - **15-Second Pre-Flight Check**, zero-alloc local **4-second Mic Loopback Test** with explicit `MicLoopbackOutcome` diagnostics (measured dB peak, silent `-60 dB` warning, or no-mic alert — isolated from live stream/record tracks), **1-Click Auto-Balance Audio + Echo Warning**, **1-Click 5-Scene Starter Packs** (`Ctrl+Z` undo-safe), **Local Donation Alert Wizard** (Saweria, Trakteer, Sociabuzz, Bagibagi, StreamElements + test chime simulator), and **Post-Session Recap -> 9:16 Clip Trimmer**.
-  - **15 Built-in WCAG Themes & Optional Sakuga Anime UI/UX:** Choose across `Craft`, `Console`, `Anime`, `Sakuga` (**`Sakuga Paper`** & **`Sakuga Manga Ink`** inspired by MIT-licensed `sakuga-vfx`, with optional **ON/OFF** Pure Rust cel micro-VFX & brushed katakana SFX stamps), `Retro`, and `Neo-Brutalism`.
 - **18 Zero-Bloat Opt-In Modules, Kanso Island & Sandboxed Plugins:**
   - Features install and run **only when you use them**: **Kanso Island Assistant** (ON/OFF dynamic notch / in-app co-pilot with Stream-Safe stealth), **Mobile Phone as Webcam** (Wired USB `adb reverse` strictly over `127.0.0.1` loopback / Android `scrcpy --video-source=camera` + Wireless Wi-Fi QR local LAN server & DroidCam/IP LAN pull, 1-click PiP — note Wireless Wi-Fi triggers a standard Windows Firewall prompt on first enable), PNGTuber, Live2D (VTube Studio + native model probe), VRM 3D VTuber (`wgpu` MToon + VMC/OSC), Auto Subtitle, AI SEO Assistant (BYOK), Unified Live Chat Pro (YouTube/Twitch/TikTok), **Extended Touch Stream Deck** (mobile browser QR with **Sakuga Paper / Manga Ink / Studio Dark** modes, optional Canvas VFX, and 650ms *Hold-to-Confirm* `GO LIVE` safety lock + secondary HID keyboard), Multi-Guest Collab, Virtual Camera, Clip Trimmer, Soundboard + TTS, Auto Scene Switcher, and **20 Free Editable Broadcast Overlay Studios** (including **`Sakuga-20 — Anime Action & Manga Impact HUD`** — Horor, Anti-Mainstream, Hero & Awal, editable both in HTML Studios and natively in-app).
   - Extensible via hot-reloading **Rhai** scripts and fuel-metered **WebAssembly (`.kansoplugin`)** plugins — see [PLUGIN_SDK.md](PLUGIN_SDK.md).
 - **Security-First Design ([SECURITY.md](SECURITY.md) & [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)):**
-  - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`), automatically scrubbed when exporting `.kansobackup` or diagnostic ZIP archives.
-  - Randomized per-session **LAN pairing tokens** embedded in QR URLs for Stream Deck, Cast Device, and Guest Collab (`401 Unauthorized` without valid token); Virtual Camera binds strictly to `127.0.0.1`.
+  - Stream keys encrypted at rest via **Windows DPAPI** (`CryptProtectData`) & **macOS Keychain**, automatically scrubbed when exporting `.kansobackup` or diagnostic ZIP archives.
+  - Randomized per-session **LAN pairing tokens** embedded in QR URLs for Stream Deck, Cast Device, and Guest Collab (`401 Unauthorized` without valid token); Virtual Camera and Wired USB ADB bind strictly to `127.0.0.1`.
   - Automated RTMP/RTMPS/SRT secret redaction in FFmpeg error logs and HTTPS-enforced release update checks.
   - **Code Signing Policy:** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
 
@@ -100,7 +136,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 <details>
 <summary><strong>1. Is KansoCast really 100% free with no paywalls or subscriptions?</strong></summary>
 
-Yes. KansoCast is licensed under the permissive **MIT License** ([LICENSE](LICENSE)). Dual 16:9 + 9:16 output, multistreaming, RNNoise AI denoise, Replay Buffer, VTuber/PNGTuber modules, and plugin support are all built in for **$0**—no "Pro/Ultra" tier exists.
+Yes. KansoCast is licensed under the permissive **MIT License** ([LICENSE](LICENSE)). Dual 16:9 + 9:16 output, multistreaming, RNNoise AI denoise, Replay Buffer, VTuber/PNGTuber modules, 20 Broadcast Overlay Studios, and plugin support are all built in for **$0**—no "Pro/Ultra" tier exists.
 
 </details>
 
@@ -227,6 +263,6 @@ Mencari **aplikasi live streaming & screen recorder ringan gratis alternatif OBS
 
 ## License & Voluntary Support
 
-- **License:** [MIT License](LICENSE) — free forever for personal, creator, and community use. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Rust crates & FFmpeg runtime notices.
-- **Inspiration & Acknowledgments:** KansoCast is **inspired by [OBS Studio](https://obsproject.com/)** and its pioneering open-source scene/source broadcasting architecture. KansoCast is written independently in Pure Rust and is not affiliated with, sponsored by, or endorsed by the OBS Project.
+- **License:** [MIT License](LICENSE) — free forever for personal, creator, and community use. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Rust crates, Sakuga UI/VFX inspiration, and FFmpeg runtime notices.
+- **Inspiration & Acknowledgments:** KansoCast is **inspired by [OBS Studio](https://obsproject.com/)** and its pioneering open-source scene/source broadcasting architecture, with optional Sakuga anime micro-interaction themes & effects inspired by [`finktheartist/sakuga-vfx`](https://github.com/finktheartist/sakuga-vfx) (MIT). KansoCast is written independently in Pure Rust and is not affiliated with, sponsored by, or endorsed by the OBS Project.
 - **Support Development (100% Optional):** KansoCast never locks features behind subscriptions or paywalls. If this tool helps your stream, starring the repository or leaving voluntary community support via [**Trakteer**](https://trakteer.id/ngodingbareng/gift) / **GitHub Sponsors** (`.github/FUNDING.yml`) helps fund hardware and cross-OS testing.

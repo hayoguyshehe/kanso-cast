@@ -823,6 +823,7 @@ pub fn execute_action(
 pub fn render_command_palette(
     app: &KansoCastApp,
     t: &ThemeTokens,
+    vp_h: f32,
     cx: &mut Context<KansoCastApp>,
 ) -> Stateful<Div> {
     let query = app.inputs.value("cmd.query", "");
@@ -836,7 +837,7 @@ pub fn render_command_palette(
 
     let mut rows = div()
         .id("cmd-palette-scroll")
-        .max_h(px(330.0))
+        .max_h(px((vp_h - 210.0).clamp(150.0, 330.0)))
         .w_full()
         .overflow_y_scroll()
         .flex()
@@ -857,7 +858,7 @@ pub fn render_command_palette(
             let selected = i == sel_idx;
             let act = cmd.action.clone();
             let row_bg = if selected {
-                if t.is_brutalist() {
+                if t.is_brutalist() || t.is_sakuga() {
                     t.accent
                 } else {
                     ThemeTokens::tint(t.accent, 0.15)
@@ -865,13 +866,13 @@ pub fn render_command_palette(
             } else {
                 t.bg_card
             };
-            let title_col = if selected && t.is_brutalist() {
+            let title_col = if selected && (t.is_brutalist() || t.is_sakuga()) {
                 t.on_accent
             } else {
                 t.text
             };
             let border_col = if selected {
-                if t.is_brutalist() {
+                if t.is_brutalist() || t.is_sakuga() {
                     t.border
                 } else {
                     ThemeTokens::tint(t.accent, 0.45)
@@ -910,16 +911,26 @@ pub fn render_command_palette(
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(badge_chip(
-                                t,
-                                cmd.category,
-                                if selected && t.is_brutalist() {
-                                    t.bg_panel
-                                } else {
-                                    t.muted
-                                },
-                                false,
-                            ))
+                            .child(if selected && (t.is_brutalist() || t.is_sakuga()) {
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .px_2()
+                                    .py_0p5()
+                                    .bg(t.bg_panel)
+                                    .border(t.border_w)
+                                    .border_color(t.border)
+                                    .rounded(px(t.radius_btn))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(10.5))
+                                    .text_color(t.text)
+                                    .child(cmd.category)
+                            } else {
+                                badge_chip(t, cmd.category, t.muted, false)
+                            })
                             .child(
                                 div()
                                     .flex_1()
@@ -976,7 +987,11 @@ pub fn render_command_palette(
                 .p_3()
                 .bg(t.bg_panel)
                 .border(t.border_w)
-                .border_color(if t.is_brutalist() { t.border } else { t.hairline })
+                .border_color(if t.is_brutalist() || t.is_sakuga() {
+                    t.border
+                } else {
+                    t.hairline
+                })
                 .rounded(px(t.radius_card))
                 .shadow(t.modal_shadow())
                 .flex()

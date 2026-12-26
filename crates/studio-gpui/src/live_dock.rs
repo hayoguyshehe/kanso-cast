@@ -162,12 +162,16 @@ pub fn render_live_feed_dock(
     for (tab, key, ic, lbl) in tabs {
         let active = app.live_feed_tab == tab;
         let fg = if active {
-            if t.is_brutalist() { t.on_accent } else { t.accent }
+            if t.is_brutalist() || t.is_sakuga() {
+                t.on_accent
+            } else {
+                t.accent
+            }
         } else {
             t.muted
         };
         let bg = if active {
-            if t.is_brutalist() {
+            if t.is_brutalist() || t.is_sakuga() {
                 t.accent
             } else {
                 ThemeTokens::tint(t.accent, 0.16)
@@ -176,7 +180,11 @@ pub fn render_live_feed_dock(
             t.bg_card
         };
         let b_col = if active {
-            if t.is_brutalist() { t.border } else { t.accent }
+            if t.is_brutalist() || t.is_sakuga() {
+                t.border
+            } else {
+                t.accent
+            }
         } else {
             t.bg_card
         };
