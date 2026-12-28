@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kansocast",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-12-01",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": [
+      "/",
+      "/en",
+      "/en/",
+      "/sitemap.xml",
+      "/robots.txt",
+      "/llms.txt",
+      "/api/*",
+      "/downloads/*",
+      "/id",
+      "/id/*",
+      "/hub",
+      "/plugins",
+      "/templates",
+      "/locales"
+    ]
+  }
+}

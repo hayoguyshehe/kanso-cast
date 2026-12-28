@@ -1,0 +1,14 @@
+{
+  "name": "kansocast-web",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Official KansoCast promotional site, SEO/GEO edge engine, and Plugin/Overlay/Locale Source Hub on Cloudflare Workers.",
+  "scripts": {
+    "sync": "node scripts/sync-assets.mjs",
+    "dev": "node scripts/sync-assets.mjs && wrangler dev --port 8788 --local",
+    "deploy": "node scripts/sync-assets.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

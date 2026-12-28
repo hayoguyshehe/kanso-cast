@@ -8,3 +8,4 @@
 *.nsi text eol=crlf
 locales/*.json text eol=lf
 templates/broadcast-overlays/** linguist-vendored
+website/** linguist-vendored

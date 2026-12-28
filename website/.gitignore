@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+public/assets/screens/
+public/downloads/
+public/api/
+public/index.html
+public/en/
+public/og-image.png

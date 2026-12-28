@@ -7,6 +7,7 @@
 **Native GPUI + wgpu UI • Dual `16:9` + `9:16` Canvases • 15 WCAG Themes (incl. Sakuga Anime) • 20 Free Editable Overlay Studios • Zero Telemetry**
 
 [![Latest Release](https://img.shields.io/github/v/release/hayoguyshehe/kanso-cast?include_prereleases&style=flat-square&color=22d3ee)](https://github.com/hayoguyshehe/kanso-cast/releases)
+[![Website & Source Hub](https://img.shields.io/badge/Website%20%26%20Source%20Hub-Cloudflare%20Workers-c8143c?style=flat-square)](https://kansocast.ngodingbarengasik.workers.dev)
 [![Release CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/release.yml)
 [![Compatibility CI](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml/badge.svg)](https://github.com/hayoguyshehe/kanso-cast/actions/workflows/ci-compat.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
@@ -16,6 +17,7 @@
 [![Good First Issues](https://img.shields.io/github/issues/hayoguyshehe/kanso-cast/good%20first%20issue?style=flat-square&color=7057ff&label=good%20first%20issues)](https://github.com/hayoguyshehe/kanso-cast/labels/good%20first%20issue)
 [![Support on Trakteer](https://img.shields.io/badge/Trakteer-Support%20Creator-be1e2d?style=flat-square)](https://trakteer.id/ngodingbareng/gift)
 
+[Live Website & Source Hub](https://kansocast.ngodingbarengasik.workers.dev) •
 [Download Beta](#download--verify-windows-64-bit--macos-apple-silicon) •
 [UI Showcase (12 Screens)](#visual-showcase-gallery-12-native-gpui-screens) •
 [KansoCast vs OBS](#kansocast-vs-obs-studio-vs-streamlabs-desktop) •

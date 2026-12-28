@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T09:00:00Z",
+  "title": "Design System: KansoCast",
+  "extensions": {
+    "colorMeta": {
+      "anodized-void": {
+        "role": "neutral",
+        "displayName": "Anodized Void",
+        "canonical": "#0D1016",
+        "tonalRamp": ["#06080B", "#0D1016", "#161B25", "#242C38", "#3B4659", "#64748B", "#94A3B8", "#E2E8F0"]
+      },
+      "chassis-deck": {
+        "role": "neutral",
+        "displayName": "Chassis Deck",
+        "canonical": "#14181F",
+        "tonalRamp": ["#0A0D12", "#14181F", "#1D232E", "#2C3545", "#435066", "#6B7C93", "#A0B0C4", "#E6ECF2"]
+      },
+      "hardware-key": {
+        "role": "neutral",
+        "displayName": "Hardware Key",
+        "canonical": "#1B212C",
+        "tonalRamp": ["#0E1218", "#1B212C", "#232A38", "#323D50", "#4A5870", "#708199", "#A8B6C9", "#EAEFF5"]
+      },
+      "hardware-key-hover": {
+        "role": "neutral",
+        "displayName": "Hardware Key Hover",
+        "canonical": "#232A38",
+        "tonalRamp": ["#11151D", "#232A38", "#2E384A", "#3E4A60", "#566680", "#7A8CA6", "#B0BED0", "#EEF2F6"]
+      },
+      "panel-ink": {
+        "role": "neutral",
+        "displayName": "Panel Ink",
+        "canonical": "#EEF2F6",
+        "tonalRamp": ["#18202B", "#313E52", "#516178", "#75869E", "#9AA9BD", "#C1CBD9", "#DDE4EC", "#EEF2F6"]
+      },
+      "muted-readout": {
+        "role": "neutral",
+        "displayName": "Muted Readout",
+        "canonical": "#94A3B8",
+        "tonalRamp": ["#141922", "#262F3F", "#3D4B61", "#586882", "#7585A1", "#94A3B8", "#C2CCD9", "#E8EDF3"]
+      },
+      "secondary-ink": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#CBD5E1",
+        "tonalRamp": ["#181F29", "#2D3849", "#46556B", "#64768F", "#8898AE", "#ACB9C9", "#CBD5E1", "#EEF2F6"]
+      },
+      "rack-rule": {
+        "role": "neutral",
+        "displayName": "Rack Rule",
+        "canonical": "#242C38",
+        "tonalRamp": ["#0D1016", "#161B23", "#242C38", "#334155", "#4D5E75", "#72849D", "#A8B5C7", "#E2E8F0"]
+      },
+      "rack-rule-hi": {
+        "role": "neutral",
+        "displayName": "Rack Rule Hi",
+        "canonical": "#334155",
+        "tonalRamp": ["#0F141C", "#1E2633", "#334155", "#475973", "#647791", "#889AB0", "#BAC6D6", "#EAEFF5"]
+      },
+      "program-crimson": {
+        "role": "primary",
+        "displayName": "Program Crimson",
+        "canonical": "#C8143C",
+        "tonalRamp": ["#3B0511", "#690A20", "#990F2E", "#C8143C", "#E1395C", "#EE6F88", "#F7A8B7", "#FDE8EC"]
+      },
+      "crimson-active": {
+        "role": "primary",
+        "displayName": "Crimson Active",
+        "canonical": "#A60F30",
+        "tonalRamp": ["#30040E", "#590819", "#800B24", "#A60F30", "#CC2E4F", "#E2647D", "#F3A0B0", "#FCE6EA"]
+      },
+      "tally-red": {
+        "role": "primary",
+        "displayName": "Tally Red",
+        "canonical": "#F43F5E",
+        "tonalRamp": ["#4A0917", "#7F122A", "#B91C3E", "#F43F5E", "#F76880", "#FA95A6", "#FCC4CD", "#FFF0F2"]
+      },
+      "tally-green": {
+        "role": "secondary",
+        "displayName": "Tally Green",
+        "canonical": "#10B981",
+        "tonalRamp": ["#042F21", "#07533B", "#0B825B", "#10B981", "#34D399", "#6EE7B7", "#A7F3D0", "#ECFDF5"]
+      },
+      "tally-amber": {
+        "role": "secondary",
+        "displayName": "Tally Amber",
+        "canonical": "#F59E0B",
+        "tonalRamp": ["#452603", "#784405", "#B46A08", "#F59E0B", "#FBBF24", "#FCD34D", "#FDE68A", "#FFFBEB"]
+      },
+      "tally-cyan": {
+        "role": "secondary",
+        "displayName": "Tally Cyan",
+        "canonical": "#38BDF8",
+        "tonalRamp": ["#082F42", "#0D5070", "#1479A8", "#38BDF8", "#67CEFA", "#9BE0FC", "#C9EFFE", "#F0FAFF"]
+      },
+      "on-crimson": {
+        "role": "neutral",
+        "displayName": "On Crimson",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#1C2026", "#39404A", "#5A6472", "#818C9C", "#A8B2C0", "#CBD2DC", "#E8ECF1", "#FFFFFF"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Uppercase hero headlines only (Barlow Condensed 700)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Uppercase section band headings (Barlow Condensed 700)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card headings, workflow steps, and comparison criteria (Manrope 800)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "UI controls, descriptions, chips, nav links, and FAQ answers (Manrope 400-700)."
+      },
+      "label-mono": {
+        "displayName": "Label Mono",
+        "purpose": "Strictly reserved for frame timings, SHA-256 digests, CH codes, preset IDs, and API routes (JetBrains Mono)."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease-hardware",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Hardware key hover transitions (150ms) and Multiview Bay optical relay border pulse (160ms) on channel changes."
+      }
+    ],
+    "breakpoints": [
+      { "name": "tablet-stack", "value": "1080px" },
+      { "name": "mobile", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Crimson Button",
+      "kind": "button",
+      "refersTo": "button-crimson",
+      "description": "High-contrast primary action trigger for downloads and active preview launches.",
+      "html": "<a class=\"ds-btn ds-btn-crimson\" href=\"#download\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12\"/><path d=\"m7 10 5 5 5-5\"/><path d=\"M5 20h14\"/></svg><span>Download Beta</span></a>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 6px; font: 700 14px Manrope, sans-serif; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-crimson { background: var(--crimson, #C8143C); color: #FFFFFF; border-color: var(--crimson, #C8143C); } .ds-btn-crimson:hover { background: var(--crimson-hover, #A60F30); border-color: var(--crimson-hover, #A60F30); } .ds-btn-crimson:focus-visible { outline: 2px solid var(--tally-cyan, #38BDF8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Deck Button",
+      "kind": "button",
+      "refersTo": "button-deck",
+      "description": "Anodized secondary key button for copying hashes, exploring Source Hub, and opening manifests.",
+      "html": "<button type=\"button\" class=\"ds-btn ds-btn-deck\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/></svg><span>Copy SHA-256</span></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 6px; font: 700 14px Manrope, sans-serif; cursor: pointer; border: 1px solid transparent; transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-deck { background: var(--bg-key, #1B212C); color: var(--ink, #EEF2F6); border-color: var(--rule-hi, #334155); } .ds-btn-deck:hover { background: var(--bg-key-hover, #232A38); border-color: var(--muted, #94A3B8); } .ds-btn-deck:focus-visible { outline: 2px solid var(--tally-cyan, #38BDF8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Channel Tally Key",
+      "kind": "custom",
+      "refersTo": "button-deck",
+      "description": "Hardware switcher button toggling native GPUI capture feeds inside the Multiview Bay.",
+      "html": "<button type=\"button\" class=\"ds-ch-btn\" aria-selected=\"true\"><span class=\"ds-ch-code\">CH 01</span><span>Dual 16:9+9:16</span></button>",
+      "css": ".ds-ch-btn { background: var(--bg-key, #1B212C); color: var(--muted-hi, #CBD5E1); border: 1px solid var(--rule, #242C38); border-radius: 6px; padding: 7px 10px; font: 700 11px/1.2 Manrope, sans-serif; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; } .ds-ch-code { font: 700 11px \"JetBrains Mono\", monospace; color: var(--muted, #94A3B8); } .ds-ch-btn:hover { background: var(--bg-key-hover, #232A38); color: #EEF2F6; } .ds-ch-btn[aria-selected=\"true\"] { background: var(--bg-void, #0D1016); color: #FFFFFF; border-color: var(--tally-red, #F43F5E); } .ds-ch-btn[aria-selected=\"true\"] .ds-ch-code { color: var(--tally-red, #F43F5E); } .ds-ch-btn:focus-visible { outline: 2px solid var(--tally-cyan, #38BDF8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Zero-Bloat Module Key",
+      "kind": "custom",
+      "refersTo": "button-deck",
+      "description": "Interactive opt-in module switch reflecting zero background cost until pressed active.",
+      "html": "<button type=\"button\" class=\"ds-mod-key\" aria-pressed=\"true\"><span>Kanso Island</span><span class=\"ds-mod-dot\"></span></button>",
+      "css": ".ds-mod-key { background: var(--bg-key, #1B212C); color: var(--muted-hi, #CBD5E1); border: 1px solid var(--rule, #242C38); border-radius: 6px; padding: 10px 12px; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; font: 700 12px Manrope, sans-serif; cursor: pointer; } .ds-mod-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rule-hi, #334155); } .ds-mod-key:hover { border-color: var(--rule-hi, #334155); background: var(--bg-key-hover, #232A38); color: #EEF2F6; } .ds-mod-key[aria-pressed=\"true\"] { background: #10261F; border-color: var(--tally-green, #10B981); color: #FFFFFF; } .ds-mod-key[aria-pressed=\"true\"] .ds-mod-dot { background: var(--tally-green, #10B981); outline: 2px solid rgba(16, 185, 129, 0.35); } .ds-mod-key:focus-visible { outline: 2px solid var(--tally-cyan, #38BDF8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Source Hub Card",
+      "kind": "card",
+      "refersTo": "hub-card",
+      "description": "Bordered catalog card for Broadcast Overlays, Starter Plugins, and Language Packs.",
+      "html": "<article class=\"ds-hub-item\"><div class=\"ds-overlay-thumb\"><svg viewBox=\"0 0 240 64\" width=\"240\" height=\"64\" fill=\"none\"><rect x=\"4\" y=\"4\" width=\"232\" height=\"56\" rx=\"4\" stroke=\"#263040\" stroke-width=\"1\"/><rect x=\"14\" y=\"12\" width=\"64\" height=\"36\" rx=\"3\" fill=\"#131922\" stroke=\"#D22A76\" stroke-width=\"1.4\"/></svg></div><div class=\"ds-hub-top\"><h3>Sakuga-20</h3><span class=\"ds-chip\">Anti-Mainstream</span></div></article>",
+      "css": ".ds-hub-item { background: var(--bg-deck, #14181F); border: 1px solid var(--rule, #242C38); border-radius: 12px; padding: 16px; color: var(--muted-hi, #CBD5E1); font-family: Manrope, sans-serif; transition: border-color 140ms ease; } .ds-hub-item:hover { border-color: var(--rule-hi, #334155); } .ds-overlay-thumb { background: #080B10; border: 1px solid var(--rule, #242C38); border-radius: 6px; padding: 6px 8px; margin-bottom: 12px; } .ds-hub-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .ds-hub-top h3 { margin: 0; font-size: 16px; font-weight: 800; color: #FFFFFF; } .ds-chip { padding: 4px 8px; background: #0D1016; border: 1px solid #334155; border-radius: 4px; font: 700 12px Manrope, sans-serif; color: #CBD5E1; }"
+    },
+    {
+      "name": "Hardware Status Chip",
+      "kind": "chip",
+      "refersTo": "hardware-chip",
+      "description": "Compact single-border readout pill for runtime, language delivery mode, and readiness state.",
+      "html": "<span class=\"ds-chip ds-chip-cyan\">WASM</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--bg-void, #0D1016); border: 1px solid var(--rule-hi, #334155); border-radius: 4px; font: 700 12px Manrope, sans-serif; color: var(--muted-hi, #CBD5E1); } .ds-chip-cyan { color: var(--tally-cyan, #38BDF8); border-color: rgba(56, 189, 248, 0.45); }"
+    },
+    {
+      "name": "Source Hub Search Input",
+      "kind": "input",
+      "refersTo": "search-input",
+      "description": "Anodized search control filtering overlays and plugins live by keyword.",
+      "html": "<input class=\"ds-search\" type=\"search\" placeholder=\"Search overlays...\" />",
+      "css": ".ds-search { background: var(--bg-deck, #14181F); color: var(--ink, #EEF2F6); border: 1px solid var(--rule-hi, #334155); border-radius: 6px; padding: 9px 12px; font: 600 13px Manrope, sans-serif; min-width: 240px; } .ds-search::placeholder { color: var(--muted, #94A3B8); } .ds-search:focus-visible { outline: 2px solid var(--tally-cyan, #38BDF8); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Broadcast Tally Deck",
+    "overview": "KansoCast draws its visual language from physical video switchers and studio multiviewer bays: low-reflectance matte anodized slate metal (`#0D1016` recessed bays and `#14181F` deck chassis), crisp `1px` milled dividers (`#242C38` and `#334155`), and surgical signal-grade LED tallies rather than atmospheric gradients or translucent glass panels.\n\nEvery surface earns trust through verifiable telemetry and direct product artifacts. The hero presents real native GPUI desktop captures (`16:9` On-Air Program alongside `9:16` Portrait Safe Zone) instead of illustrated UI abstractions, while Source Hub items surface native preset IDs, file sizes, geometric overlay wireframes, and copyable SHA-256 digests directly in flow.",
+    "keyCharacteristics": [
+      "Matte anodized aluminum dark slate grounds (`#0D1016`, `#14181F`, `#1B212C`) with zero decorative gradients or frosted glass.",
+      "Dual semantic LED hierarchy pairing crimson program actions (`#C8143C`) and bright tally accents (`#F43F5E`) with verified emerald readiness (`#10B981`).",
+      "Condensed uppercase display headlines (`Barlow Condensed`) balanced by legible UI prose (`Manrope`) and strict tabular data monospacing (`JetBrains Mono`).",
+      "Verified real asset provenance across 13 native GPUI captures (`docs/screenshots/v23_01` through `v23_13.png`) plus a composed `1200x630` Open Graph card (`website/public/og-image.png`)."
+    ],
+    "rules": [
+      {
+        "name": "The Single Crimson Tally Rule",
+        "body": "Only one action surface in a cluster takes filled `#C8143C` crimson with `#FFFFFF` ink; neighboring actions sit on anodized `#1B212C` hardware keys so primary conversion paths remain unambiguous.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal-Only Hue Rule",
+        "body": "Reserve `#F43F5E`, `#10B981`, `#38BDF8`, and `#F59E0B` strictly for broadcast status LEDs, category chips, focus rings, and benchmark readouts—never for background washes or decorative borders.",
+        "section": "colors"
+      },
+      {
+        "name": "The Data-Only Mono Rule",
+        "body": "Restrict `JetBrains Mono` to quantitative telemetry, hashes, channel indices, and filesystem/API paths; all prose labels, badges, table headers, and toasts render in `Manrope` for effortless scanning.",
+        "section": "typography"
+      },
+      {
+        "name": "The Single-Elevation Border Rule",
+        "body": "Declare component boundaries once using crisp `1px` borders and stepped slate fills; never pair a `1px` hardware stroke with a soft drop shadow or outer glow halo.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep JetBrains Mono strictly for timestamps, frame times (1.303 ms/frame), SHA-256 hashes, channel codes (CH 01), preset IDs, and API routes.",
+      "Do use object-fit: contain on all Multiview and dual-canvas frames so native GPUI side docks (Scenes/Layers and Live Feed) stay completely visible.",
+      "Do pair 1px solid borders (#242C38 / #334155) cleanly with matte tonal surface changes (#0D1016 / #14181F / #1B212C) and zero drop shadows.",
+      "Do maintain full bilingual string parity across Indonesian (/) and English (/en/) routes, including JSON-LD metadata, category filters, and overlay summaries."
+    ],
+    "donts": [
+      "Don't apply monospace styling to prose table headers, category filter pills, hardware rack labels, or toast status notifications.",
+      "Don't add glowing neon halos (box-shadow: 0 0 ...), multi-stop gradients, backdrop-blur panels, or eyebrow kickers above section headlines.",
+      "Don't hide the header conversion CTA on mobile viewports (<= 640px) or allow multi-column comparison tables to clip off mobile screens.",
+      "Don't fabricate benchmarks, download counts, or artificial GPU telemetry—publish only measured --release numbers and verified SHA-256 metadata."
+    ]
+  }
+}
