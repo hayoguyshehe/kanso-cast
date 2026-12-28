@@ -81,6 +81,7 @@ pub enum ArmedAction {
     ResetOverlayPack(String),
     DeleteOverlayPack(String),
     DeleteOverlayWidget(String, usize),
+    DeleteLocalePack(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,10 +143,20 @@ pub fn render_live_feed_dock(
     dock_w_opt: Option<f32>,
     cx: &mut Context<KansoCastApp>,
 ) -> Div {
-    let tabs: [(LiveFeedTab, &'static str, &'static str, &str); 3] = [
-        (LiveFeedTab::Chat, "chat", icons::CHAT, "Chat"),
-        (LiveFeedTab::Activity, "activity", icons::BELL, "Aktivitas"),
-        (LiveFeedTab::QuickDeck, "quickdeck", icons::LIGHTNING, "Quick Deck"),
+    let tabs: [(LiveFeedTab, &'static str, &'static str, String); 3] = [
+        (LiveFeedTab::Chat, "chat", icons::CHAT, app.i18n.tr("live.tab_chat")),
+        (
+            LiveFeedTab::Activity,
+            "activity",
+            icons::BELL,
+            app.i18n.tr("live.tab_activity"),
+        ),
+        (
+            LiveFeedTab::QuickDeck,
+            "quickdeck",
+            icons::LIGHTNING,
+            app.i18n.tr("live.tab_quickdeck"),
+        ),
     ];
 
     let mut tab_bar = div()

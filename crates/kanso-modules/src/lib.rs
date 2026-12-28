@@ -9,6 +9,7 @@ pub mod island_assistant;
 pub mod kanso_island;
 pub mod live2d_vtuber;
 pub mod live_chat_pro;
+pub mod locale_packs;
 pub(crate) mod net_auth;
 pub mod overlay_builder;
 pub mod pngtuber;
@@ -53,6 +54,10 @@ pub use live2d_vtuber::{
     Model3Summary, VtsHotkeyInfo,
 };
 pub use live_chat_pro::{ChatConnectorStatus, LiveChatProService};
+pub use locale_packs::{
+    builtin_en_pack, builtin_id_pack, builtin_locale_catalog, format_pack_size,
+    LanguagePackFile, LocalePackDescriptor, LocalePackDownloadResult, LocalePackManager,
+};
 pub use overlay_builder::{
     builtin_html_overlay_templates, builtin_overlay_presets, compile_to_overlay_batch,
     default_user_templates_dir, delete_custom_html_template, duplicate_html_template,

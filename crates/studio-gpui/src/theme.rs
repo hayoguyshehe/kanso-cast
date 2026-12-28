@@ -359,6 +359,11 @@ impl ThemeTokens {
             _ => Vec::new(),
         }
     }
+
+    pub fn with_locale_font(mut self, font: SharedString) -> Self {
+        self.font_family = font;
+        self
+    }
 }
 
 #[cfg(test)]

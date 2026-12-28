@@ -9,7 +9,7 @@ use crate::icons::ph_icon;
 use crate::theme::ThemeTokens;
 
 pub struct StudioTooltip {
-    pub label: &'static str,
+    pub label: SharedString,
     pub shortcut: Option<&'static str>,
     pub bg: Hsla,
     pub border: Hsla,
@@ -47,7 +47,7 @@ impl gpui::Render for StudioTooltip {
                         FontWeight::MEDIUM
                     })
                     .text_color(self.fg)
-                    .child(self.label),
+                    .child(self.label.clone()),
             )
             .when_some(self.shortcut, |el, sc| {
                 el.child(
@@ -70,10 +70,11 @@ impl gpui::Render for StudioTooltip {
 
 pub fn with_tooltip(
     el: Stateful<Div>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     shortcut: Option<&'static str>,
     t: &ThemeTokens,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
     let bg = t.bg_panel;
     let border = t.card_border;
     let fg = t.text;
@@ -86,8 +87,9 @@ pub fn with_tooltip(
     el.tooltip_show_delay(Duration::from_millis(320))
         .tooltip(move |_, cx: &mut App| {
             let mf = mono_family.clone();
+            let lbl = label.clone();
             cx.new(move |_| StudioTooltip {
-                label,
+                label: lbl,
                 shortcut,
                 bg,
                 border,

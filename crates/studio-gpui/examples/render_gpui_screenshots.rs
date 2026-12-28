@@ -206,11 +206,12 @@ fn render_showcase_screenshots(
             app.sakuga_vfx.spawn_at(
                 SakugaFxKind::Zubaan,
                 true,
-                Instant::now() - Duration::from_millis(140),
+                Instant::now() - Duration::from_millis(160),
             );
             app.status_toast = Some((
                 true,
-                "Tema Sakuga Paper aktif — Efek Animasi Sakuga VFX: ON".to_string(),
+                "Tema Sakuga Paper aktif — Kanvas bersih + Stamp Aksi Sakuga opsional"
+                    .to_string(),
             ));
         },
     )?;
@@ -233,7 +234,7 @@ fn render_showcase_screenshots(
             app.active_dock_tab = SharedString::from("stream");
             app.selected_layer_id = Some(pip_8);
             app.theme_menu_open = true;
-            app.sakuga_vfx.enabled = true;
+            app.sakuga_vfx.enabled = false;
         },
     )?;
 
@@ -328,6 +329,25 @@ fn render_showcase_screenshots(
             app.cmd_selected_idx = 0;
             app.inputs.set("cmd.query", "webcam");
             app.inputs.focus("cmd.query", "webcam");
+        },
+    )?;
+
+    // 13. Zero-Bloat On-Demand Multi-Language Pack Manager (8 Languages: 2 Built-in + 6 Downloadable) (1380x860)
+    let pip_13 = pip_id.to_string();
+    render_main_viewport(
+        cx,
+        controller,
+        1380.0,
+        860.0,
+        &out_dir.join("v23_13_language_pack_manager_1380x860.png"),
+        |app| {
+            app.controller.set_theme(find_theme("Obsidian Craft (Craft)"));
+            let _ = app.controller.set_canvas_mode(CanvasPreset::Landscape1080p);
+            app.apply_layout_preset(LayoutPreset::CreatorStudio);
+            app.workspace_mode = WorkspaceMode::Setup;
+            app.hub_open = true;
+            app.selected_layer_id = Some(pip_13);
+            app.language_modal_open = true;
         },
     )?;
 

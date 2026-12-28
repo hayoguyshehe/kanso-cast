@@ -180,7 +180,7 @@ impl ModuleManager {
             || low.starts_with("http://localhost/")
     }
 
-    fn verify_sha256_constant_time(expected: &str, actual: &str) -> bool {
+    pub(crate) fn verify_sha256_constant_time(expected: &str, actual: &str) -> bool {
         let e = expected.trim().to_ascii_lowercase();
         let a = actual.trim().to_ascii_lowercase();
         if e.len() != 64 || a.len() != 64 {

@@ -54,6 +54,7 @@ pub struct PersistedLayout {
     pub show_canvas_handles: bool,
     pub snap_enabled: bool,
     pub sakuga_vfx_enabled: bool,
+    pub language_code: String,
 }
 
 impl Default for PersistedLayout {
@@ -74,7 +75,8 @@ impl Default for PersistedLayout {
             show_safe_zone: true,
             show_canvas_handles: true,
             snap_enabled: true,
-            sakuga_vfx_enabled: true,
+            sakuga_vfx_enabled: false,
+            language_code: "id".to_string(),
         }
     }
 }
@@ -296,11 +298,15 @@ mod tests {
 
     #[test]
     fn persisted_layout_round_trips_json() {
+        assert!(!PersistedLayout::default().sakuga_vfx_enabled);
+        assert_eq!(PersistedLayout::default().language_code, "id");
         let orig = PersistedLayout {
             workspace_mode_on_air: true,
             standard_dock_w: 380.0,
             ultrawide_dual_dock: false,
             snap_enabled: false,
+            sakuga_vfx_enabled: true,
+            language_code: "en".to_string(),
             ..PersistedLayout::default()
         };
         let tmp = std::env::temp_dir().join("kanso_test_layout_v2.json");

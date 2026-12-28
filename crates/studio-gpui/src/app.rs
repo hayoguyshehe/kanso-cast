@@ -27,6 +27,7 @@ use crate::components::{
     badge_chip, cta_button, fit_aspect, led_vu_meter_sized, pill_button, pill_icon_button,
     section_heading, status_led_pill, studio_card, with_tooltip,
 };
+use crate::i18n::I18nState;
 use crate::icons::{self, ph_icon};
 use crate::input::{InputStore, render_text_input};
 use crate::island_window::open_kanso_island_window;
@@ -38,8 +39,9 @@ use crate::live_dock::{
     MergedDeckTab, WorkspaceMode, render_live_feed_dock,
 };
 use crate::modals::{
-    render_app_audio_popover, render_menu_popover, render_optimizer_modal, render_output_popover,
-    render_permission_modal, render_shortcuts_modal, render_source_add_popover,
+    render_app_audio_popover, render_language_modal, render_menu_popover, render_optimizer_modal,
+    render_output_popover, render_permission_modal, render_shortcuts_modal,
+    render_source_add_popover,
 };
 use crate::modules_ui::render_module_panel;
 use crate::popouts::open_projector_popout;
@@ -118,6 +120,8 @@ pub struct KansoCastApp {
     pub donation_provider: SharedString,
     pub recap_open: bool,
     pub sakuga_vfx: SakugaVfxState,
+    pub i18n: I18nState,
+    pub language_modal_open: bool,
 }
 
 impl KansoCastApp {
@@ -221,6 +225,8 @@ impl KansoCastApp {
             show_canvas_handles: persisted.show_canvas_handles,
             snap_enabled: persisted.snap_enabled,
             sakuga_vfx: SakugaVfxState::new(persisted.sakuga_vfx_enabled),
+            i18n: I18nState::new(&persisted.language_code),
+            language_modal_open: false,
             persisted_layout: persisted,
             persist_layout: live_refresh,
             merged_deck_tab: MergedDeckTab::Scenes,
@@ -318,11 +324,62 @@ impl KansoCastApp {
         self.status_toast = Some((
             true,
             if self.sakuga_vfx.enabled {
-                "Efek Animasi Sakuga VFX AKTIF".to_string()
+                self.i18n.tr("theme.toast_sakuga_on")
             } else {
-                "Efek Animasi Sakuga VFX dimatikan (Mode Tenang)".to_string()
+                self.i18n.tr("theme.toast_sakuga_off")
             },
         ));
+    }
+
+    pub fn start_download_locale_pack(&mut self, code: String, cx: &mut Context<Self>) {
+        if self.i18n.downloading_code.is_some() {
+            return;
+        }
+        self.i18n.downloading_code = Some(code.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let dl_code = code.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    kanso_modules::LocalePackManager::open_default().download_pack(&dl_code)
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.i18n.downloading_code = None;
+                match res {
+                    Ok(dl) => {
+                        let size_lbl = kanso_modules::format_pack_size(dl.bytes);
+                        let name_lbl = app
+                            .i18n
+                            .list_packs()
+                            .into_iter()
+                            .find(|p| p.code == code)
+                            .map(|p| p.native_name)
+                            .unwrap_or_else(|| code.clone());
+                        let key = if dl.from_local_fallback {
+                            "lang.toast_downloaded_local"
+                        } else {
+                            "lang.toast_downloaded"
+                        };
+                        let msg = app
+                            .i18n
+                            .tr_fmt(key, &[("name", &name_lbl), ("size", &size_lbl)]);
+                        app.status_toast = Some((true, msg));
+                    }
+                    Err(err) => {
+                        let err_str = err.to_string();
+                        let msg = app.i18n.tr_fmt(
+                            "lang.toast_download_failed",
+                            &[("code", &code), ("err", &err_str)],
+                        );
+                        app.status_toast = Some((false, msg));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn is_focus_active(&self) -> bool {
@@ -390,6 +447,7 @@ impl KansoCastApp {
         self.persisted_layout.show_canvas_handles = self.show_canvas_handles;
         self.persisted_layout.snap_enabled = self.snap_enabled;
         self.persisted_layout.sakuga_vfx_enabled = self.sakuga_vfx.enabled;
+        self.persisted_layout.language_code = self.i18n.active_code.clone();
         if self.persist_layout {
             save_layout(&self.persisted_layout);
         }
@@ -692,6 +750,14 @@ impl KansoCastApp {
         }
     }
 
+    fn visibility_label(&self, v: LayerVisibility) -> String {
+        match v {
+            LayerVisibility::Both => self.i18n.tr("deck.vis_all"),
+            LayerVisibility::StreamOnly => self.i18n.tr("deck.vis_stream"),
+            LayerVisibility::RecordOnly => self.i18n.tr("deck.vis_rec"),
+        }
+    }
+
     fn visibility_meta(v: LayerVisibility, t: &ThemeTokens) -> (&'static str, Hsla) {
         match v {
             LayerVisibility::Both => ("Semua", t.ok),
@@ -756,7 +822,7 @@ impl KansoCastApp {
         } else if r_stats.is_running {
             (format!("REPLAY {:.0}d", r_stats.buffered_secs), t.warn)
         } else {
-            ("SIAP".to_string(), t.muted)
+            (self.i18n.tr("top.ready"), t.muted)
         };
 
         let logo_box = div()
@@ -790,9 +856,9 @@ impl KansoCastApp {
         let focus_active = self.is_focus_active();
         let led_active = s_stats.is_streaming || stats.is_recording || r_stats.is_running;
         let cmd_lbl = if narrow {
-            "Ctrl+K"
+            "Ctrl+K".to_string()
         } else {
-            "Cari perintah...  Ctrl+K"
+            self.i18n.tr("top.search_cmd")
         };
 
         div()
@@ -840,7 +906,7 @@ impl KansoCastApp {
                                     "ws-setup",
                                     t,
                                     icons::SLIDERS,
-                                    "Setup",
+                                    self.i18n.tr("top.setup"),
                                     self.workspace_mode == WorkspaceMode::Setup,
                                     t.accent,
                                 )
@@ -859,7 +925,7 @@ impl KansoCastApp {
                                     "ws-onair",
                                     t,
                                     icons::CHAT,
-                                    "On-Air",
+                                    self.i18n.tr("top.on_air"),
                                     self.workspace_mode == WorkspaceMode::OnAir,
                                     t.ok,
                                 )
@@ -880,13 +946,17 @@ impl KansoCastApp {
                                 "top-studio-mode",
                                 t,
                                 icons::SPLIT_HORIZONTAL,
-                                if very_narrow { "" } else { "Studio" },
+                                if very_narrow {
+                                    String::new()
+                                } else {
+                                    self.i18n.tr("top.studio")
+                                },
                                 studio_mode,
                                 t.accent,
                             )
                             .px_2()
                             .py_0p5(),
-                            "Mode Studio (Preview <-> Program)",
+                            self.i18n.tr("top.tt_studio"),
                             Some("F11"),
                             t,
                         )
@@ -909,7 +979,7 @@ impl KansoCastApp {
                     )
                     .px_2p5()
                     .py_1(),
-                    "Command Palette (Cari Aksi & Fitur)",
+                    self.i18n.tr("top.tt_cmd"),
                     Some("Ctrl+K"),
                     t,
                 )
@@ -945,18 +1015,18 @@ impl KansoCastApp {
                                     icons::SHIELD_CHECK
                                 },
                                 if shield_on {
-                                    "Privasi ON"
+                                    self.i18n.tr("top.privacy_on")
                                 } else if very_narrow {
-                                    ""
+                                    String::new()
                                 } else {
-                                    "Privasi"
+                                    self.i18n.tr("top.privacy")
                                 },
                                 shield_on,
                                 t.danger,
                             )
                             .px_2()
                             .py_1(),
-                            "Panic Privacy Shield (Tutup Kamera & Mic Seketika)",
+                            self.i18n.tr("top.tt_privacy"),
                             None,
                             t,
                         )
@@ -973,16 +1043,16 @@ impl KansoCastApp {
                                 t,
                                 icons::SPARKLE,
                                 if narrow {
-                                    ""
+                                    String::new()
                                 } else if island_on {
-                                    "Island ON"
+                                    self.i18n.tr("top.island_on")
                                 } else {
-                                    "Island"
+                                    self.i18n.tr("top.island")
                                 },
                                 island_on,
                                 t.accent2,
                             ),
-                            "Kanso Island — Asisten Dynamic Notch (ON/OFF)",
+                            self.i18n.tr("top.tt_island"),
                             None,
                             t,
                         )
@@ -998,13 +1068,17 @@ impl KansoCastApp {
                                 "top-dock-toggle",
                                 t,
                                 icons::SIDEBAR_SIMPLE,
-                                if narrow { "" } else { "Panel" },
+                                if narrow {
+                                    String::new()
+                                } else {
+                                    self.i18n.tr("top.panel")
+                                },
                                 self.hub_open && !focus_active,
                                 t.accent,
                             )
                             .px_2()
                             .py_1(),
-                            "Tampilkan / Sembunyikan Panel Samping",
+                            self.i18n.tr("top.tt_panel"),
                             None,
                             t,
                         )
@@ -1024,19 +1098,52 @@ impl KansoCastApp {
                                 "top-theme-btn",
                                 t,
                                 icons::PALETTE,
-                                if narrow { "" } else { "Tampilan" },
+                                if narrow {
+                                    String::new()
+                                } else {
+                                    self.i18n.tr("top.theme")
+                                },
                                 self.theme_menu_open,
                                 t.accent,
                             )
                             .px_2()
                             .py_1(),
-                            "Tema & Skin Warna Studio",
+                            self.i18n.tr("top.tt_theme"),
                             None,
                             t,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.theme_menu_open = !this.theme_menu_open;
                             this.menu_open = false;
+                            this.output_popover_open = false;
+                            this.language_modal_open = false;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        with_tooltip(
+                            pill_icon_button(
+                                "top-lang-btn",
+                                t,
+                                icons::GLOBE,
+                                if very_narrow {
+                                    String::new()
+                                } else {
+                                    self.i18n.short_badge()
+                                },
+                                self.language_modal_open,
+                                t.accent2,
+                            )
+                            .px_1p5()
+                            .py_1(),
+                            self.i18n.tr("top.tt_language"),
+                            None,
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.language_modal_open = !this.language_modal_open;
+                            this.menu_open = false;
+                            this.theme_menu_open = false;
                             this.output_popover_open = false;
                             cx.notify();
                         })),
@@ -1053,7 +1160,7 @@ impl KansoCastApp {
                             )
                             .px_1p5()
                             .py_1(),
-                            "Panduan Shortcut & Kontrol",
+                            self.i18n.tr("top.tt_shortcuts"),
                             Some("? / F1"),
                             t,
                         )
@@ -1062,6 +1169,7 @@ impl KansoCastApp {
                             this.menu_open = false;
                             this.theme_menu_open = false;
                             this.output_popover_open = false;
+                            this.language_modal_open = false;
                             cx.notify();
                         })),
                     )
@@ -1071,13 +1179,17 @@ impl KansoCastApp {
                                 "top-menu-btn",
                                 t,
                                 icons::LIST,
-                                if very_narrow { "" } else { "Menu" },
+                                if very_narrow {
+                                    String::new()
+                                } else {
+                                    self.i18n.tr("top.menu")
+                                },
                                 self.menu_open,
                                 t.accent,
                             )
                             .px_2()
                             .py_1(),
-                            "Menu Studio, Popout Monitor 2 & Pemeliharaan",
+                            self.i18n.tr("top.tt_menu"),
                             None,
                             t,
                         )
@@ -1085,6 +1197,7 @@ impl KansoCastApp {
                             this.menu_open = !this.menu_open;
                             this.theme_menu_open = false;
                             this.output_popover_open = false;
+                            this.language_modal_open = false;
                             cx.notify();
                         })),
                     ),
@@ -1414,9 +1527,9 @@ impl KansoCastApp {
                 None
             };
             let msg = if self.preview_image.is_none() {
-                "Menunggu gambar preview... Pilih 'Sumber' di atas."
+                self.i18n.tr("stage.waiting_preview")
             } else {
-                ""
+                String::new()
             };
             div()
                 .flex_1()
@@ -1433,7 +1546,7 @@ impl KansoCastApp {
                     single_badge,
                     t.accent,
                     self.preview_image.clone(),
-                    msg,
+                    &msg,
                     self.show_safe_zone,
                     Some((active_id.clone(), false)),
                     cx,
@@ -1567,7 +1680,7 @@ impl KansoCastApp {
                                         pill_button(
                                             "canvas-dual",
                                             t,
-                                            "Ganda",
+                                            self.i18n.tr("stage.dual"),
                                             cfg.canvas_mode == CanvasPreset::DualPreview,
                                             t.accent,
                                         )
@@ -1673,13 +1786,17 @@ impl KansoCastApp {
                                     pill_button(
                                         "toggle-safe-zone",
                                         t,
-                                        if tight { "9:16 Aman" } else { "Garis Aman 9:16" },
+                                        if tight {
+                                            self.i18n.tr("stage.safe_zone_short")
+                                        } else {
+                                            self.i18n.tr("stage.safe_zone")
+                                        },
                                         self.show_safe_zone,
                                         t.accent,
                                     )
                                     .px_1p5()
                                     .py_0p5(),
-                                    "Tampilkan Garis Zona Aman 9:16",
+                                    self.i18n.tr("stage.tt_safe_zone"),
                                     None,
                                     t,
                                 )
@@ -1696,13 +1813,17 @@ impl KansoCastApp {
                                         "stage-canvas-edit",
                                         t,
                                         icons::ARROWS_OUT_CARDINAL,
-                                        if tight { "" } else { "Kanvas" },
+                                        if tight {
+                                            String::new()
+                                        } else {
+                                            self.i18n.tr("stage.canvas_edit")
+                                        },
                                         self.show_canvas_handles,
                                         t.accent,
                                     )
                                     .px_1p5()
                                     .py_0p5(),
-                                    "Edit Posisi & Ukuran Layer Langsung di Kanvas",
+                                    self.i18n.tr("stage.tt_canvas_edit"),
                                     None,
                                     t,
                                 )
@@ -1724,7 +1845,7 @@ impl KansoCastApp {
                                     )
                                     .px_1p5()
                                     .py_0p5(),
-                                    "Snap Magnetik (Tengah & 1/3 Safe Zone)",
+                                    self.i18n.tr("stage.tt_snap"),
                                     None,
                                     t,
                                 )
@@ -1746,7 +1867,7 @@ impl KansoCastApp {
                                     )
                                     .px_1p5()
                                     .py_0p5(),
-                                    "Buka Program Projector (Monitor 2)",
+                                    self.i18n.tr("stage.tt_projector"),
                                     None,
                                     t,
                                 )
@@ -1958,7 +2079,13 @@ impl KansoCastApp {
                             .border_color(t.card_border)
                             .rounded(px(t.radius_btn))
                             .child(
-                                pill_button("merged-tab-scenes", t, "Adegan", on_scenes, t.accent)
+                                pill_button(
+                                    "merged-tab-scenes",
+                                    t,
+                                    self.i18n.tr("deck.scenes"),
+                                    on_scenes,
+                                    t.accent,
+                                )
                                     .px_1p5()
                                     .py_0p5()
                                     .text_size(px(10.5))
@@ -1971,7 +2098,7 @@ impl KansoCastApp {
                                 pill_button(
                                     "merged-tab-layers",
                                     t,
-                                    "Layar",
+                                    self.i18n.tr("deck.layers_short"),
                                     !on_scenes,
                                     t.accent2,
                                 )
@@ -2323,7 +2450,7 @@ impl KansoCastApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(section_heading(t, icons::FILM_SLATE, "Adegan", t.accent))
+                    .child(section_heading(t, icons::FILM_SLATE, self.i18n.tr("deck.scenes"), t.accent))
                     .child(badge_chip(t, format!("{scene_count}"), t.accent, false)),
             )
             .child(div().h(px(1.0)).w_full().bg(t.card_border))
@@ -2368,7 +2495,8 @@ impl KansoCastApp {
                 let is_sel = sel_lid.as_deref() == Some(&layer.id);
                 let lid = layer.id.clone();
                 let locked = layer.transform_for(is_port).locked;
-                let (v_lbl, v_col) = Self::visibility_meta(layer.visibility, t);
+                let (_, v_col) = Self::visibility_meta(layer.visibility, t);
+                let v_lbl = self.visibility_label(layer.visibility);
 
                 let lid_eye = lid.clone();
                 let sid_eye = sid.clone();
@@ -2642,7 +2770,7 @@ impl KansoCastApp {
                             "lay-foot-edit",
                             t,
                             icons::SLIDERS,
-                            "Edit",
+                            self.i18n.tr("deck.edit"),
                             false,
                             t.accent2,
                         )
@@ -2682,20 +2810,20 @@ impl KansoCastApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(section_heading(t, icons::STACK, "Isi Layar", t.accent2))
+                    .child(section_heading(t, icons::STACK, self.i18n.tr("deck.layers"), t.accent2))
                     .child(
                         with_tooltip(
                             pill_icon_button(
                                 "open-add-source-pop",
                                 t,
                                 icons::PLUS_CIRCLE,
-                                "Sumber",
+                                self.i18n.tr("deck.add_source"),
                                 self.source_menu_open,
                                 t.accent,
                             )
                             .px_1p5()
                             .py_0p5(),
-                            "Tambah Sumber ke Adegan Aktif",
+                            self.i18n.tr("deck.tt_add_source"),
                             None,
                             t,
                         )
@@ -3050,7 +3178,7 @@ impl KansoCastApp {
                             .flex_row()
                             .items_center()
                             .gap_1p5()
-                            .child(section_heading(t, icons::MICROPHONE, "Suara", t.ok))
+                            .child(section_heading(t, icons::MICROPHONE, self.i18n.tr("deck.audio"), t.ok))
                             .child(
                                 div()
                                     .font_weight(FontWeight::BOLD)
@@ -3065,13 +3193,13 @@ impl KansoCastApp {
                                 "aud-add-app-btn",
                                 t,
                                 icons::PLUS,
-                                "App",
+                                self.i18n.tr("deck.add_app"),
                                 self.app_audio_menu_open,
                                 t.ok,
                             )
                             .px_1p5()
                             .py_0p5(),
-                            "Tangkap Audio Aplikasi Khusus (Win 10/11)",
+                            self.i18n.tr("deck.tt_add_app"),
                             None,
                             t,
                         )
@@ -3125,20 +3253,20 @@ impl KansoCastApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(section_heading(t, icons::BROADCAST, "Siaran", t.accent))
+                    .child(section_heading(t, icons::BROADCAST, self.i18n.tr("deck.broadcast"), t.accent))
                     .child(
                         with_tooltip(
                             pill_icon_button(
                                 "out-pop-toggle",
                                 t,
                                 icons::GEAR,
-                                "Output",
+                                self.i18n.tr("deck.output"),
                                 self.output_popover_open,
                                 t.accent2,
                             )
                             .px_1p5()
                             .py_0p5(),
-                            "Pengaturan Cepat Encoder, Bitrate & Format",
+                            self.i18n.tr("deck.tt_output"),
                             None,
                             t,
                         )
@@ -3158,7 +3286,11 @@ impl KansoCastApp {
                         "btn-stop-live",
                         t,
                         icons::STOP,
-                        if stop_armed { "Yakin Stop Live?" } else { "Stop Live" },
+                        if stop_armed {
+                            self.i18n.tr("deck.stop_live_confirm")
+                        } else {
+                            self.i18n.tr("deck.stop_live")
+                        },
                         t.danger,
                     )
                     .w_full(),
@@ -3192,7 +3324,13 @@ impl KansoCastApp {
                     .flex_row()
                     .gap_1()
                     .child(
-                        cta_button("btn-start-live", t, icons::BROADCAST, "Mulai Live", t.ok)
+                        cta_button(
+                            "btn-start-live",
+                            t,
+                            icons::BROADCAST,
+                            self.i18n.tr("deck.start_live"),
+                            t.ok,
+                        )
                             .flex_1()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 match this.controller.start_streaming() {
@@ -3213,11 +3351,11 @@ impl KansoCastApp {
                                 "btn-preflight-15s",
                                 t,
                                 icons::CHECK_CIRCLE,
-                                "Cek 15d",
+                                self.i18n.tr("deck.preflight_short"),
                                 false,
                                 t.accent2,
                             ),
-                            "Cek Pra-Live 15 Detik, Tes Mic & Paket 5 Adegan",
+                            self.i18n.tr("deck.tt_preflight"),
                             None,
                             t,
                         )
@@ -3230,7 +3368,7 @@ impl KansoCastApp {
                     )
             })
             .child(if stats.is_recording {
-                cta_button("btn-stop-rec", t, icons::STOP, "Stop Rekam", t.danger)
+                cta_button("btn-stop-rec", t, icons::STOP, self.i18n.tr("deck.stop_rec"), t.danger)
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Err(err) = this.controller.stop_recording() {
@@ -3241,7 +3379,7 @@ impl KansoCastApp {
                         cx.notify();
                     }))
             } else {
-                cta_button("btn-start-rec", t, icons::RECORD, "Mulai Rekam", t.accent)
+                cta_button("btn-start-rec", t, icons::RECORD, self.i18n.tr("deck.start_rec"), t.accent)
                     .w_full()
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Err(err) = this.controller.start_recording() {
@@ -3264,7 +3402,11 @@ impl KansoCastApp {
                                 "btn-pause-rec",
                                 t,
                                 if stats.is_paused { icons::PLAY } else { icons::PAUSE },
-                                if stats.is_paused { "Lanjut" } else { "Jeda" },
+                                if stats.is_paused {
+                                    self.i18n.tr("deck.resume")
+                                } else {
+                                    self.i18n.tr("deck.pause")
+                                },
                                 stats.is_paused,
                                 t.warn,
                             )
@@ -3288,7 +3430,7 @@ impl KansoCastApp {
                                 "btn-marker-rec",
                                 t,
                                 icons::BOOKMARK,
-                                "Tandai",
+                                self.i18n.tr("deck.marker"),
                                 false,
                                 t.accent2,
                             )
@@ -3321,7 +3463,7 @@ impl KansoCastApp {
                             "btn-save-replay",
                             t,
                             icons::FILM_STRIP,
-                            "Simpan Klip",
+                            self.i18n.tr("deck.save_clip"),
                             t.warn,
                         )
                         .flex_1()
@@ -3340,7 +3482,7 @@ impl KansoCastApp {
                             "btn-start-replay",
                             t,
                             icons::FILM_STRIP,
-                            "Klip",
+                            self.i18n.tr("deck.clip"),
                             false,
                             t.warn,
                         )
@@ -3577,12 +3719,12 @@ impl KansoCastApp {
         dock_w_opt: Option<f32>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let tabs: [(&str, &'static str, &str, Hsla); 5] = [
-            ("inspector", icons::SLIDERS, "Edit", t.accent),
-            ("stream", icons::BROADCAST, "Siaran", t.accent2),
-            ("audio", icons::WAVEFORM, "Suara", t.ok),
-            ("plugins", icons::PUZZLE_PIECE, "Plugin", t.accent),
-            ("discover", icons::SQUARES_FOUR, "Modul", t.ok),
+        let tabs: [(&str, &'static str, String, Hsla); 5] = [
+            ("inspector", icons::SLIDERS, self.i18n.tr("dock.tab_edit"), t.accent),
+            ("stream", icons::BROADCAST, self.i18n.tr("dock.tab_stream"), t.accent2),
+            ("audio", icons::WAVEFORM, self.i18n.tr("dock.tab_audio"), t.ok),
+            ("plugins", icons::PUZZLE_PIECE, self.i18n.tr("dock.tab_plugin"), t.accent),
+            ("discover", icons::SQUARES_FOUR, self.i18n.tr("dock.tab_modules"), t.ok),
         ];
 
         let mut tab_bar = div()
@@ -3702,7 +3844,11 @@ impl KansoCastApp {
                     .child(section_heading(
                         t,
                         icons::SIDEBAR_SIMPLE,
-                        if tight_dock { "Setup" } else { "Setup Studio" },
+                        if tight_dock {
+                            self.i18n.tr("dock.setup_short")
+                        } else {
+                            self.i18n.tr("dock.setup_studio")
+                        },
                         t.accent,
                     ))
                     .child(
@@ -3717,13 +3863,13 @@ impl KansoCastApp {
                                         "setup-open-templates",
                                         t,
                                         icons::SPARKLE,
-                                        "Template",
+                                        self.i18n.tr("dock.templates"),
                                         tpl_active,
                                         t.accent2,
                                     )
                                     .px_2()
                                     .py_0p5(),
-                                    "Galeri 20 Template Overlay Broadcast Gratis",
+                                    self.i18n.tr("dock.tt_templates"),
                                     None,
                                     t,
                                 )
@@ -3737,7 +3883,7 @@ impl KansoCastApp {
                                     "setup-switch-onair",
                                     t,
                                     icons::CHAT,
-                                    "On-Air",
+                                    self.i18n.tr("dock.on_air"),
                                     false,
                                     t.ok,
                                 )
@@ -3879,7 +4025,7 @@ impl KansoCastApp {
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(12.0))
                         .text_color(t.text)
-                        .child(format!("Transformasi: {}", layer.name)),
+                        .child(self.i18n.tr_fmt("dock.transform", &[("name", &layer.name)])),
                 )
                 .child(stepper(
                     "tr-w",
@@ -4231,7 +4377,7 @@ impl KansoCastApp {
 
         wrap = wrap.child(
             studio_card(t, Some(t.ok))
-                .child(div().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(t.ok).child("Filter GPU & Privasi Layer"))
+                .child(div().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(t.ok).child(self.i18n.tr("dock.gpu_filters")))
                 .child(
                     div()
                         .flex()
@@ -5983,7 +6129,7 @@ impl KansoCastApp {
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(t.muted)
-                                    .child("Gaya UI & Palet 60:30:10"),
+                                    .child(self.i18n.tr("theme.header")),
                             )
                             .child(badge_chip(t, "60:30:10", t.accent, false)),
                     )
@@ -6109,9 +6255,9 @@ impl KansoCastApp {
                             t,
                             icons::LIGHTNING,
                             if self.sakuga_vfx.enabled {
-                                "Efek Animasi Sakuga VFX: ON"
+                                self.i18n.tr("theme.sakuga_stamp_on")
                             } else {
-                                "Efek Animasi Sakuga VFX: OFF"
+                                self.i18n.tr("theme.sakuga_stamp_off")
                             },
                             self.sakuga_vfx.enabled,
                             t.accent2,
@@ -6503,7 +6649,9 @@ impl KansoCastApp {
 impl gpui::Render for KansoCastApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active_theme = self.controller.active_theme();
-        let t = ThemeTokens::from_theme(&active_theme);
+        let base_t = ThemeTokens::from_theme(&active_theme);
+        let locale_font = self.i18n.ui_font(&base_t.font_family);
+        let t = base_t.with_locale_font(locale_font);
 
         let safe_mode = self.controller.is_safe_mode();
         let alerts = self.controller.health_alerts();
@@ -6763,6 +6911,7 @@ impl gpui::Render for KansoCastApp {
                         || this.onboarding_open
                         || this.preflight_open
                         || this.recap_open
+                        || this.language_modal_open
                         || this.armed_action.is_some();
                     if this.onboarding_open {
                         this.controller.dismiss_onboarding();
@@ -6773,6 +6922,7 @@ impl gpui::Render for KansoCastApp {
                     this.scene_rename_open = false;
                     this.menu_open = false;
                     this.theme_menu_open = false;
+                    this.language_modal_open = false;
                     this.source_menu_open = false;
                     this.app_audio_menu_open = false;
                     this.shortcuts_open = false;
@@ -7349,9 +7499,18 @@ impl gpui::Render for KansoCastApp {
             .when(self.cmd_palette_open, |el| {
                 el.child(render_command_palette(self, &t, vp_h, cx))
             })
+            .when(self.language_modal_open, |el| {
+                el.child(render_language_modal(self, &t, vp_w, vp_h, cx))
+            })
             .when_some(perm_modal, |el, modal| el.child(modal))
             .when_some(
-                crate::sakuga_vfx::render_sakuga_vfx_layer(&self.sakuga_vfx, &t, vp_w, vp_h),
+                crate::sakuga_vfx::render_sakuga_vfx_layer(
+                    &self.sakuga_vfx,
+                    &self.i18n,
+                    &t,
+                    vp_w,
+                    vp_h,
+                ),
                 |el, fx| el.child(fx),
             )
     }

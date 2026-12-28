@@ -4,6 +4,7 @@ pub mod canvas_overlay;
 pub mod command_palette;
 pub mod components;
 pub mod icons;
+pub mod i18n;
 pub mod input;
 pub mod island_window;
 pub mod layout;

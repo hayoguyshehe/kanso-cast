@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{BoxShadow, Div, FontWeight, SharedString, div, prelude::*, px};
 
+use crate::i18n::I18nState;
 use crate::theme::{ThemeTokens, with_alpha};
 
 fn sfx_font_family(t: &ThemeTokens) -> SharedString {
@@ -21,7 +22,7 @@ fn sfx_font_family(t: &ThemeTokens) -> SharedString {
     }
 }
 
-pub const MAX_ACTIVE_BURSTS: usize = 4;
+pub const MAX_ACTIVE_BURSTS: usize = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SakugaArchetype {
@@ -69,6 +70,28 @@ impl SakugaFxKind {
             SakugaFxKind::Kira | SakugaFxKind::Kachi => SakugaArchetype::SparkleCross,
         }
     }
+
+    pub fn action_tag_key(self) -> &'static str {
+        match self {
+            SakugaFxKind::Don => "sakuga.on_air",
+            SakugaFxKind::Zubaan => "sakuga.studio_ready",
+            SakugaFxKind::Shun => "sakuga.scene",
+            SakugaFxKind::Bashi => "sakuga.snap_lock",
+            SakugaFxKind::Kira => "sakuga.theme",
+            SakugaFxKind::Kachi => "sakuga.toggle_ok",
+        }
+    }
+
+    pub fn action_tag(self) -> &'static str {
+        match self {
+            SakugaFxKind::Don => "ON-AIR",
+            SakugaFxKind::Zubaan => "STUDIO READY",
+            SakugaFxKind::Shun => "SCENE",
+            SakugaFxKind::Bashi => "SNAP / LOCK",
+            SakugaFxKind::Kira => "TEMA SAKUGA",
+            SakugaFxKind::Kachi => "TOGGLE OK",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,8 +99,6 @@ pub struct SakugaBurst {
     pub kind: SakugaFxKind,
     pub spawned_at: Instant,
     pub seed: u32,
-    pub anchor_x_frac: f32,
-    pub anchor_y_frac: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -89,7 +110,7 @@ pub struct SakugaVfxState {
 
 impl Default for SakugaVfxState {
     fn default() -> Self {
-        Self::new(true)
+        Self::new(false)
     }
 }
 
@@ -116,14 +137,10 @@ impl SakugaVfxState {
         }
         let seed = self.next_seed;
         self.next_seed = self.next_seed.wrapping_add(1).max(1);
-        let x_slot = (seed % 4) as f32;
-        let y_slot = ((seed / 2) % 3) as f32;
         self.bursts.push(SakugaBurst {
             kind,
             spawned_at: now,
             seed,
-            anchor_x_frac: 0.46 + x_slot * 0.07,
-            anchor_y_frac: 0.21 + y_slot * 0.04,
         });
     }
 
@@ -161,191 +178,107 @@ pub fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - c).powi(3)
 }
 
-/// Renders non-interactive cel-shaded anime impact bursts, Yutapon debris cubes,
-/// speed lines, Gainax cross sparkles, and katakana SFX stamps over the studio canvas.
+/// Renders a sleek, non-interactive Manga Action Stamp docked cleanly at the bottom-right
+/// corner above the status bar ("animated on twos") without obstructing the video canvas.
+/// Full particle bursts live in the HTML5 Canvas 2D surfaces (Overlay #20 & Touch Stream Deck).
 pub fn render_sakuga_vfx_layer(
     state: &SakugaVfxState,
+    i18n: &I18nState,
     t: &ThemeTokens,
     vp_w: f32,
     vp_h: f32,
 ) -> Option<Div> {
-    if !state.enabled || state.bursts.is_empty() {
+    if !state.enabled {
         return None;
     }
 
+    let burst = state.bursts.last()?;
     let now = Instant::now();
-    let mut layer = div().absolute().inset_0().overflow_hidden();
+    let elapsed_ms = now.saturating_duration_since(burst.spawned_at).as_secs_f32() * 1000.0;
+    let dur_ms = burst.kind.duration_ms() as f32;
+    if elapsed_ms >= dur_ms {
+        return None;
+    }
 
-    for burst in &state.bursts {
-        let elapsed_ms = now.saturating_duration_since(burst.spawned_at).as_secs_f32() * 1000.0;
-        let dur_ms = burst.kind.duration_ms() as f32;
-        if elapsed_ms >= dur_ms {
-            continue;
-        }
-        let raw_t = (elapsed_ms / dur_ms).clamp(0.0, 1.0);
-        let q_t = quantize_on_twos(raw_t);
-        let eased = ease_out_cubic(q_t);
-        let fade = if raw_t < 0.68 {
-            1.0
-        } else {
-            ((1.0 - raw_t) / 0.32).clamp(0.0, 1.0)
-        };
+    let raw_t = (elapsed_ms / dur_ms).clamp(0.0, 1.0);
+    let q_t = quantize_on_twos(raw_t);
+    let eased = ease_out_cubic(q_t);
+    let fade = if raw_t < 0.72 {
+        1.0
+    } else {
+        ((1.0 - raw_t) / 0.28).clamp(0.0, 1.0)
+    };
+    let slide_x = (1.0 - eased) * 26.0;
+    let bottom_px = if vp_h < 220.0 { 28.0 } else { 36.0 };
 
-        let cx_px = (burst.anchor_x_frac * vp_w).clamp(110.0, (vp_w - 140.0).max(110.0));
-        let cy_px = (burst.anchor_y_frac * vp_h).clamp(64.0, (vp_h * 0.42).max(64.0));
+    let accent_col = match burst.kind.archetype() {
+        SakugaArchetype::SpeedLines => t.accent2,
+        _ => t.accent,
+    };
+    let dash_scale = 0.45 + 0.55 * eased;
 
-        // 1. Expanding two-tone cel shockwave ring
-        let ring_size = 24.0 + eased * 108.0;
-        layer = layer.child(
+    let stamp = div()
+        .absolute()
+        .bottom(px(bottom_px))
+        .right(px(16.0 + slide_x))
+        .max_w(px((vp_w - 32.0).max(180.0)))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(
+            // 3 tapered horizontal speed-dash lines (flat fill, no BoxShadow)
             div()
-                .absolute()
-                .left(px(cx_px - ring_size * 0.5))
-                .top(px(cy_px - ring_size * 0.5))
-                .w(px(ring_size))
-                .h(px(ring_size))
-                .rounded_full()
-                .border(px((2.5 * fade).max(1.0)))
-                .border_color(with_alpha(t.border, 0.82 * fade))
-                .shadow(vec![BoxShadow::new(
-                    px(3.0),
-                    px(3.0),
-                    with_alpha(t.sakuga_shade, 0.68 * fade),
-                )]),
-        );
-
-        // 2. Flying Yutapon two-tone debris cubes (paper white + hot pink accent alternating)
-        let dirs: &[(f32, f32)] = &[
-            (-0.92, -0.38),
-            (0.88, -0.44),
-            (-0.62, 0.72),
-            (0.74, 0.64),
-            (0.10, -0.96),
-            (-0.28, 0.88),
-            (0.98, 0.14),
-            (-0.96, 0.18),
-        ];
-        for (idx, (dx, dy)) in dirs.iter().enumerate() {
-            let phase_shift = ((burst.seed as usize + idx) % 3) as f32 * 8.0;
-            let dist = 16.0 + eased * (64.0 + phase_shift);
-            let cube = (12.0 - q_t * 6.0).max(4.0);
-            let is_pink = (idx + burst.seed as usize) % 2 == 1;
-            layer = layer.child(
-                div()
-                    .absolute()
-                    .left(px(cx_px + dx * dist - cube * 0.5))
-                    .top(px(cy_px + dy * dist - cube * 0.5))
-                    .w(px(cube))
-                    .h(px(cube))
-                    .bg(with_alpha(
-                        if is_pink { t.accent } else { t.bg_card },
-                        0.95 * fade,
-                    ))
-                    .border(px(1.5))
-                    .border_color(with_alpha(t.border, fade))
-                    .rounded(px(2.0))
-                    .shadow(vec![BoxShadow::new(
-                        px(2.0),
-                        px(2.0),
-                        with_alpha(t.sakuga_shade, 0.72 * fade),
-                    )]),
-            );
-        }
-
-        // 3. Archetype signature layer (Manga SpeedLines / Gainax SparkleCross / Smoke Puffs)
-        match burst.kind.archetype() {
-            SakugaArchetype::SpeedLines => {
-                for l_idx in 0..4 {
-                    let y_off = -24.0 + l_idx as f32 * 15.0;
-                    let line_w = 54.0 + eased * 130.0 - l_idx as f32 * 10.0;
-                    let x_start = cx_px - 80.0 - eased * 65.0 + l_idx as f32 * 18.0;
-                    layer = layer.child(
-                        div()
-                            .absolute()
-                            .left(px(x_start))
-                            .top(px(cy_px + y_off))
-                            .w(px(line_w.max(24.0)))
-                            .h(px(if l_idx % 2 == 0 { 3.0 } else { 2.0 }))
-                            .bg(with_alpha(
-                                if l_idx % 2 == 0 { t.accent } else { t.accent2 },
-                                0.88 * fade,
-                            ))
-                            .rounded(px(2.0)),
-                    );
-                }
-            }
-            SakugaArchetype::SparkleCross => {
-                let arm = (18.0 + eased * 44.0) * fade.max(0.25);
-                layer = layer
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(cx_px - arm))
-                            .top(px(cy_px - 2.0))
-                            .w(px(arm * 2.0))
-                            .h(px(4.0))
-                            .bg(with_alpha(t.accent, 0.92 * fade))
-                            .rounded(px(2.0)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(cx_px - 2.0))
-                            .top(px(cy_px - arm))
-                            .w(px(4.0))
-                            .h(px(arm * 2.0))
-                            .bg(with_alpha(t.accent2, 0.92 * fade))
-                            .rounded(px(2.0)),
-                    );
-            }
-            SakugaArchetype::ImpactBurst => {
-                for p_idx in 0..3 {
-                    let puff_d = 18.0 + eased * 24.0 - p_idx as f32 * 3.0;
-                    let px_off = (p_idx as f32 - 1.0) * (24.0 + eased * 18.0);
-                    let py_off = -18.0 - eased * 16.0 + (p_idx % 2) as f32 * 10.0;
-                    layer = layer.child(
-                        div()
-                            .absolute()
-                            .left(px(cx_px + px_off - puff_d * 0.5))
-                            .top(px(cy_px + py_off))
-                            .w(px(puff_d.max(8.0)))
-                            .h(px(puff_d.max(8.0)))
-                            .rounded_full()
-                            .bg(with_alpha(t.bg_card, 0.86 * fade))
-                            .border(px(1.5))
-                            .border_color(with_alpha(t.accent2, 0.78 * fade)),
-                    );
-                }
-            }
-        }
-
-        // 4. Cel-outlined brushed katakana stamp badge
-        let pop_y = cy_px - 22.0 - eased * 20.0;
-        layer = layer.child(
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(3.0))
+                .child(
+                    div()
+                        .w(px(20.0 * dash_scale))
+                        .h(px(2.5))
+                        .rounded(px(1.5))
+                        .bg(with_alpha(accent_col, 0.92 * fade)),
+                )
+                .child(
+                    div()
+                        .w(px(13.0 * dash_scale))
+                        .h(px(2.0))
+                        .rounded(px(1.5))
+                        .bg(with_alpha(t.accent2, 0.85 * fade)),
+                )
+                .child(
+                    div()
+                        .w(px(7.0 * dash_scale))
+                        .h(px(2.0))
+                        .rounded(px(1.5))
+                        .bg(with_alpha(accent_col, 0.75 * fade)),
+                ),
+        )
+        .child(
+            // Solid Manga Stamp Card with clean cel drop-shadow
             div()
-                .absolute()
-                .left(px(cx_px - 42.0))
-                .top(px(pop_y))
-                .px_2p5()
-                .py_1()
+                .px_3()
+                .py_1p5()
                 .bg(with_alpha(t.bg_card, 0.98 * fade))
-                .border_2()
+                .border(px(2.5))
                 .border_color(with_alpha(t.border, fade))
-                .rounded(px(9.0))
+                .rounded(px(8.0))
                 .shadow(vec![BoxShadow::new(
-                    px(3.0),
+                    px(4.0),
                     px(4.0),
                     with_alpha(t.sakuga_shade, 0.92 * fade),
                 )])
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
+                .gap_2()
                 .child(
                     div()
                         .w(px(4.0))
-                        .h(px(13.0))
-                        .bg(with_alpha(t.accent, fade))
-                        .rounded(px(2.0)),
+                        .h(px(18.0))
+                        .rounded(px(2.0))
+                        .bg(with_alpha(accent_col, fade)),
                 )
                 .child(
                     div()
@@ -354,11 +287,19 @@ pub fn render_sakuga_vfx_layer(
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(with_alpha(t.text, fade))
                         .child(burst.kind.sfx_label()),
+                )
+                .child(div().w(px(1.5)).h(px(13.0)).bg(with_alpha(t.card_border, fade)))
+                .child(
+                    div()
+                        .font_family(t.font_family.clone())
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(with_alpha(accent_col, fade))
+                        .child(i18n.tr(burst.kind.action_tag_key())),
                 ),
         );
-    }
 
-    Some(layer)
+    Some(div().absolute().inset_0().overflow_hidden().child(stamp))
 }
 
 #[cfg(test)]
@@ -367,6 +308,8 @@ mod tests {
 
     #[test]
     fn sakuga_vfx_respects_enable_flag_theme_cap_and_expiry() {
+        assert!(!SakugaVfxState::default().enabled);
+
         let now = Instant::now();
         let mut st = SakugaVfxState::new(false);
         st.spawn_at(SakugaFxKind::Don, true, now);
@@ -388,6 +331,7 @@ mod tests {
             );
         }
         assert_eq!(st.active_count(), MAX_ACTIVE_BURSTS);
+        assert_eq!(st.bursts[0].kind, SakugaFxKind::Kira);
 
         st.prune_expired_at(now + Duration::from_millis(600));
         assert!(st.is_empty());
@@ -410,6 +354,7 @@ mod tests {
         ];
         for k in all {
             assert!(!k.sfx_label().is_empty());
+            assert!(!k.action_tag().is_empty());
             assert!(k.duration_ms() >= 400);
         }
     }

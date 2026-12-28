@@ -53,6 +53,7 @@ pub enum PaletteAction {
     ToggleAutoStreamSize,
     AddMobileWebcam,
     ToggleSakugaVfx,
+    OpenLanguageManager,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +63,54 @@ pub struct PaletteCommand {
     pub title: String,
     pub shortcut: &'static str,
     pub action: PaletteAction,
+}
+
+pub fn action_keywords(action: &PaletteAction) -> &'static str {
+    match action {
+        PaletteAction::SetWorkspaceMode(_) => "setup on-air chat studio mode",
+        PaletteAction::ApplyLayoutPreset(_) => "layout preset creator laptop vertical",
+        PaletteAction::ToggleOutputPopover => "output encoder bitrate format",
+        PaletteAction::ToggleSceneRename => "rename scene adegan",
+        PaletteAction::ToggleLive => "live stream broadcast directo siaran",
+        PaletteAction::ToggleRecord => "record mkv mp4 rekam",
+        PaletteAction::TogglePauseRecord => "pause resume record jeda",
+        PaletteAction::ToggleReplay | PaletteAction::SaveReplay => "replay buffer clip klip",
+        PaletteAction::DropMarker => "marker highlight tandai",
+        PaletteAction::RemuxMkv => "remux mkv mp4 convert",
+        PaletteAction::TakeSnapshot => "snapshot screenshot gambar",
+        PaletteAction::ToggleStudioMode => "studio mode preview program",
+        PaletteAction::StudioTransition => "transition cut fade",
+        PaletteAction::ToggleFocusMode => "focus mode zen",
+        PaletteAction::TogglePrivacyShield => "privacy shield panic hide cam mic",
+        PaletteAction::ToggleSimpleMode => "simple beginner pro mode",
+        PaletteAction::ToggleDock => "panel dock sidebar",
+        PaletteAction::SetCanvas(_) => "canvas 16:9 9:16 dual",
+        PaletteAction::SwitchScene(_) | PaletteAction::AddScene => "scene adegan switch add",
+        PaletteAction::ToggleMute(_) | PaletteAction::ToggleMicRnnoise => {
+            "audio sound mic mute denoise rnnoise"
+        }
+        PaletteAction::OpenDockTab(_) => "tab inspector stream audio plugin module",
+        PaletteAction::OpenOverlayTemplates => "overlay template 20 gallery sakuga",
+        PaletteAction::OpenOptimizer => "optimizer hardware auto",
+        PaletteAction::OpenWizard => "wizard onboarding",
+        PaletteAction::ExportBackup => "backup export profile",
+        PaletteAction::ExportDiagnostics => "diagnostics log zip",
+        PaletteAction::ApplyTheme(_) => "theme tema skin sakuga craft obsidian",
+        PaletteAction::OpenLiveFeedPopout => "popout monitor 2 live feed chat",
+        PaletteAction::OpenProjectorPopout => "popout program projector clean output",
+        PaletteAction::ToggleCanvasHandles => "canvas handles resize edit",
+        PaletteAction::ToggleSnapGuides => "snap magnetic guides safe zone",
+        PaletteAction::OpenShortcutsModal => "shortcuts keybindings help ?",
+        PaletteAction::ToggleKansoIsland => "kanso island notch assistant",
+        PaletteAction::OpenPreFlight => "preflight 15s check mic loopback",
+        PaletteAction::ApplyAutoAudioBalance => "auto balance audio volume",
+        PaletteAction::ToggleAutoStreamSize => "auto stream size resolution",
+        PaletteAction::AddMobileWebcam => "webcam mobile hp wired usb wifi qr",
+        PaletteAction::ToggleSakugaVfx => "sakuga vfx anime stamp effect",
+        PaletteAction::OpenLanguageManager => {
+            "language bahasa locale i18n translate download terjemah idioma langue"
+        }
+    }
 }
 
 pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
@@ -415,9 +464,16 @@ pub fn build_commands(app: &KansoCastApp) -> Vec<PaletteCommand> {
         PaletteCommand {
             id: "sakuga-vfx-toggle".into(),
             category: "Tema",
-            title: "Toggle Efek Animasi Sakuga VFX (ON / OFF)".into(),
+            title: app.i18n.tr("cmd.toggle_sakuga_stamp"),
             shortcut: "",
             action: PaletteAction::ToggleSakugaVfx,
+        },
+        PaletteCommand {
+            id: "open-lang-packs".into(),
+            category: "Bahasa",
+            title: app.i18n.tr("cmd.open_lang_manager"),
+            shortcut: "",
+            action: PaletteAction::OpenLanguageManager,
         },
         PaletteCommand {
             id: "opt".into(),
@@ -497,9 +553,10 @@ pub fn filter_commands(cmds: Vec<PaletteCommand>, query: &str) -> Vec<PaletteCom
         .filter_map(|cmd| {
             let hay_title = cmd.title.to_ascii_lowercase();
             let hay_cat = cmd.category.to_ascii_lowercase();
+            let hay_kw = action_keywords(&cmd.action);
             if terms
                 .iter()
-                .all(|t| hay_title.contains(t) || hay_cat.contains(t))
+                .all(|t| hay_title.contains(t) || hay_cat.contains(t) || hay_kw.contains(t))
             {
                 let rank = if hay_title.starts_with(&q) {
                     0
@@ -817,6 +874,13 @@ pub fn execute_action(
         PaletteAction::ToggleSakugaVfx => {
             app.toggle_sakuga_vfx();
         }
+        PaletteAction::OpenLanguageManager => {
+            app.cmd_palette_open = false;
+            app.menu_open = false;
+            app.theme_menu_open = false;
+            app.output_popover_open = false;
+            app.language_modal_open = true;
+        }
     }
 }
 
@@ -851,7 +915,7 @@ pub fn render_command_palette(
                 .text_center()
                 .text_size(px(12.0))
                 .text_color(t.muted)
-                .child("Tidak ada perintah yang cocok dengan pencarian."),
+                .child(app.i18n.tr("cmd.empty")),
         );
     } else {
         for (i, cmd) in filtered.into_iter().take(12).enumerate() {
@@ -1009,7 +1073,7 @@ pub fn render_command_palette(
                         .child(div().flex_1().min_w_0().child(render_text_input(
                             "cmd-palette-search",
                             "cmd.query",
-                            "Ketik perintah... (mis: studio, mute, remux, focus, obsidian)",
+                            &app.i18n.tr("cmd.placeholder"),
                             "",
                             false,
                             app,
@@ -1043,7 +1107,7 @@ pub fn render_command_palette(
                         .justify_between()
                         .text_size(px(10.5))
                         .text_color(t.muted)
-                        .child("↑↓ Navigasi • Enter Jalankan • Ctrl+K Tutup")
+                        .child(app.i18n.tr("cmd.footer_nav"))
                         .child("Command Palette • KansoCast v2.3"),
                 ),
         )
@@ -1142,5 +1206,15 @@ mod tests {
         assert_eq!(filter_commands(v23_cmds.clone(), "projector").len(), 1);
         assert_eq!(filter_commands(v23_cmds.clone(), "snap").len(), 1);
         assert_eq!(filter_commands(v23_cmds, "shortcut").len(), 1);
+
+        let lang_cmds = vec![PaletteCommand {
+            id: "open-lang".into(),
+            category: "言語",
+            title: "言語パック管理を開く".into(),
+            shortcut: "",
+            action: PaletteAction::OpenLanguageManager,
+        }];
+        assert_eq!(filter_commands(lang_cmds.clone(), "language").len(), 1);
+        assert_eq!(filter_commands(lang_cmds, "bahasa").len(), 1);
     }
 }

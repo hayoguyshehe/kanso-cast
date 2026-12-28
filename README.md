@@ -33,7 +33,7 @@
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/v23_07_sakuga_paper_vfx_1380x860.png" alt="KansoCast Sakuga Paper Anime Skin with Pure Rust Sakuga VFX" />
-      <br /><sub><strong>Sakuga Paper (Anime)</strong> — Cel-Shaded UI + Pure Rust VFX (<code>ズバァン!!</code>)</sub>
+      <br /><sub><strong>Sakuga Paper (Anime)</strong> — Cel-Shaded UI + Corner Action Stamp (<code>ズバァン!!</code>)</sub>
     </td>
   </tr>
 </table>
@@ -46,7 +46,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 
 ## What is KansoCast?
 
-**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, **15 WCAG-verified UI skins** (including **Sakuga Paper** & **Sakuga Manga Ink** with optional Pure Rust cel micro-VFX), and **18 zero-bloat opt-in creator modules** (Kanso Island Assistant, PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Mobile Webcam Wired/Wireless & Cast, Touch Stream Deck), plus a 15-second beginner Pre-Flight Check and ON/OFF Auto Bitrate + Auto Stream Size that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
+**KansoCast** is a native desktop **live streaming software and screen recorder** inspired by **OBS Studio** and built cleanly from the ground up in **100% Pure Rust** using hardware-accelerated **GPUI** and **wgpu** shaders (DX12/Vulkan on Windows, Metal + ScreenCaptureKit + VideoToolbox on macOS Apple Silicon) rather than Qt or an Electron browser wrapper. It pairs OBS-style multi-layer scene compositing with simultaneous **16:9 Landscape + 9:16 Portrait** canvas output, built-in **RNNoise** audio denoising, **15 WCAG-verified UI skins** (including **Sakuga Paper** & **Sakuga Manga Ink** with optional corner Manga Action Stamps and full HTML5 Canvas 2D Sakuga VFX inside Broadcast Overlay #20 & Touch Stream Deck), and **18 zero-bloat opt-in creator modules** (Kanso Island Assistant, PNGTuber, VRM 3D VTuber, Live2D bridge, Unified Live Chat, Auto Subtitles, Mobile Webcam Wired/Wireless & Cast, Touch Stream Deck), plus a 15-second beginner Pre-Flight Check and ON/OFF Auto Bitrate + Auto Stream Size that consume zero disk or RAM unless explicitly enabled. Stream keys are encrypted locally at rest (**Windows DPAPI** `CryptProtectData` on Windows, **macOS Keychain** on Apple Silicon), and all features remain 100% free under the **MIT License**.
 
 ---
 
@@ -58,7 +58,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
 |---|---|
 | ![KansoCast Ultrawide 2560x1080](docs/screenshots/v23_01_ultrawide_2560x1080.png) | ![KansoCast Canvas Edit 1380x860](docs/screenshots/v23_05_standard_1380x860_canvas_edit.png) |
 
-| `Sakuga Paper (Anime)` — Pure Rust VFX (`ズバァン!!`) | `Sakuga Manga Ink` — 15-Theme 60:30:10 Picker & VFX Toggle |
+| `Sakuga Paper (Anime)` — Clean Canvas + Corner Action Stamp (`ズバァン!!`) | `Sakuga Manga Ink` — 15-Theme 60:30:10 Picker & Calm Default (`OFF`) |
 |---|---|
 | ![KansoCast Sakuga Paper VFX 1380x860](docs/screenshots/v23_07_sakuga_paper_vfx_1380x860.png) | ![KansoCast Sakuga Manga Ink Theme Picker 1380x860](docs/screenshots/v23_08_sakuga_manga_ink_theme_menu_1380x860.png) |
 
@@ -115,7 +115,7 @@ Named after the Japanese aesthetic principle *Kanso* (簡素 — clarity, simpli
   - Low-latency mixer with horizontal 25-segment LED VU meters & faders (double-click any fader to reset to 100% Unity), per-channel DSP (**RNNoise**, Gate, Compressor, De-esser, Limiter), 6-track VOD separation, Per-App WASAPI Process Loopback capture, and global hotkeys.
 - **4-Tier Responsive GPUI Layout + 15 WCAG Themes & Optional Sakuga Anime UI/UX:**
   - Adapts automatically across **Ultrawide (21:9)**, **Standard (16:9 / 16:10)**, **Half-Screen 50% Windows Snap (`960×1040` / `760×580` min)**, and **Vertical Portrait (`1080×1920`)** with persistent splitter sizing (`layout_v2.json`).
-  - Choose across 15 WCAG-verified skins (`Craft`, `Console`, `Anime`, `Sakuga`, `Retro`, `Neo-Brutalism`) including **`Sakuga Paper`** & **`Sakuga Manga Ink`** inspired by MIT-licensed `sakuga-vfx`, with optional **ON/OFF** Pure Rust cel micro-VFX & brushed katakana SFX stamps (`ドン!`, `ズバァン!!`, `シュンッ!`, `キラッ!`).
+  - Choose across 15 WCAG-verified skins (`Craft`, `Console`, `Anime`, `Sakuga`, `Retro`, `Neo-Brutalism`) including **`Sakuga Paper`** & **`Sakuga Manga Ink`** inspired by MIT-licensed `sakuga-vfx`, with a clean studio canvas by default (`OFF`), an optional bottom-right Manga Action Stamp (`ドン!`, `ズバァン!!`, `シュンッ!`, `キラッ!`), and full HTML5 Canvas 2D explosion/particle VFX inside **Broadcast Overlay #20** & **Touch Stream Deck**.
   - Direct canvas layer drag/resize with magnetic alignment snap guides (`0% / 33.3% / 50% / 66.7% / 100%`), 2-click armed destructive safety guards, `Ctrl+K` Command Palette, native shortcuts modal (`?` / `F1`), and detached **Live Feed** + **Program Projector** popout windows.
 - **Live Adaptive Streaming & Beginner Streamer Toolkit:**
   - Independent live **ON/OFF Auto Bitrate** + **ON/OFF Auto Stream Size** (`MatchCanvas`, `1080p`, `720p`, `540p`, `480p`) toggleable mid-stream without stopping broadcast, with anti-reconnect hysteresis (`>= 12` clean windows) to prevent RTMP spam drops.

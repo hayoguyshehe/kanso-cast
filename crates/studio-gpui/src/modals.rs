@@ -5,12 +5,14 @@ use core_types::{
     SourceKind,
 };
 use gpui::{Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
+use kanso_modules::format_pack_size;
 use studio_core::updater::UpdateStatus;
 
 use crate::app::KansoCastApp;
 use crate::components::{
     badge_chip, cta_button, pill_button, pill_icon_button, studio_card, with_tooltip,
 };
+use crate::i18n::font_family_for_locale;
 use crate::icons;
 use crate::input::render_text_input;
 use crate::layout::{ComputedGeometry, ResponsiveTier};
@@ -45,7 +47,7 @@ pub fn render_menu_popover(
     let profiles = app.controller.list_named_profiles();
     let upd = app.controller.update_status();
     let upd_label = match &upd {
-        UpdateStatus::Idle => "Cek Update".to_string(),
+        UpdateStatus::Idle => app.i18n.tr("menu.check_update"),
         UpdateStatus::Checking => "Mengecek update...".to_string(),
         UpdateStatus::UpToDate(v) => format!("Terbaru (v{v})"),
         UpdateStatus::UpdateAvailable { version, .. } => format!("Update v{version} tersedia!"),
@@ -152,7 +154,7 @@ pub fn render_menu_popover(
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(12.0))
                         .text_color(t.accent)
-                        .child("Profil & Koleksi Adegan (OBS Profiles)"),
+                        .child(app.i18n.tr("menu.profiles_header")),
                 )
                 .child(
                     div()
@@ -170,7 +172,14 @@ pub fn render_menu_popover(
                             cx,
                         )))
                         .child(
-                            pill_icon_button("menu-prof-save", t, icons::FLOPPY_DISK, "Simpan", true, t.ok)
+                            pill_icon_button(
+                                "menu-prof-save",
+                                t,
+                                icons::FLOPPY_DISK,
+                                app.i18n.tr("menu.save"),
+                                true,
+                                t.ok,
+                            )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let name = this.inputs.value("menu.profile_name", "Stream-Utama");
                                     match this.controller.save_named_profile(&name) {
@@ -193,7 +202,7 @@ pub fn render_menu_popover(
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(11.5))
                         .text_color(t.accent)
-                        .child("Tata Letak & Mode Studio"),
+                        .child(app.i18n.tr("menu.layout_header")),
                 )
                 .child(
                     div()
@@ -252,7 +261,13 @@ pub fn render_menu_popover(
                         .flex_row()
                         .gap_1()
                         .child(
-                            pill_button("menu-mode-pemula", t, "Mode Pemula", app.simple_mode, t.accent)
+                            pill_button(
+                                "menu-mode-pemula",
+                                t,
+                                app.i18n.tr("menu.beginner_mode"),
+                                app.simple_mode,
+                                t.accent,
+                            )
                                 .flex_1()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.simple_mode = true;
@@ -261,7 +276,13 @@ pub fn render_menu_popover(
                                 })),
                         )
                         .child(
-                            pill_button("menu-mode-pro", t, "Mode Pro", !app.simple_mode, t.accent)
+                            pill_button(
+                                "menu-mode-pro",
+                                t,
+                                app.i18n.tr("menu.pro_mode"),
+                                !app.simple_mode,
+                                t.accent,
+                            )
                                 .flex_1()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.simple_mode = false;
@@ -269,6 +290,23 @@ pub fn render_menu_popover(
                                     cx.notify();
                                 })),
                         ),
+                )
+                .child(
+                    pill_icon_button(
+                        "menu-lang-btn",
+                        t,
+                        icons::GLOBE,
+                        app.i18n
+                            .tr_fmt("menu.language_packs", &[("code", &app.i18n.short_badge())]),
+                        false,
+                        t.accent2,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.menu_open = false;
+                        this.language_modal_open = true;
+                        cx.notify();
+                    })),
                 )
                 .child(
                     pill_icon_button(
@@ -403,7 +441,7 @@ pub fn render_menu_popover(
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(12.0))
                         .text_color(t.accent2)
-                        .child("Alat & Pemeliharaan Studio"),
+                        .child(app.i18n.tr("menu.tools_header")),
                 )
                 .child(
                     div()
@@ -435,7 +473,7 @@ pub fn render_menu_popover(
                         "menu-preflight",
                         t,
                         icons::CHECK_CIRCLE,
-                        "Cek Pra-Live & Pemula (15d)",
+                        app.i18n.tr("menu.preflight_btn"),
                         false,
                         t.ok,
                     )
@@ -570,7 +608,7 @@ pub fn render_menu_popover(
                                 "menu-shortcuts-btn",
                                 t,
                                 icons::KEYBOARD,
-                                "Shortcut (? / F1)",
+                                app.i18n.tr("menu.shortcuts_btn"),
                                 false,
                                 t.accent,
                             )
@@ -1688,6 +1726,388 @@ pub fn render_shortcuts_modal(
                                     this.shortcuts_open = false;
                                     cx.notify();
                                 })),
+                        ),
+                ),
+        )
+}
+
+pub fn open_directory_in_os(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(dir).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
+pub fn render_language_modal(
+    app: &KansoCastApp,
+    t: &ThemeTokens,
+    vp_w: f32,
+    vp_h: f32,
+    cx: &mut Context<KansoCastApp>,
+) -> Stateful<Div> {
+    let packs = app.i18n.list_packs();
+    let installed_count = packs.iter().filter(|p| p.installed).count();
+    let total_count = packs.len();
+    let downloading_any = app.i18n.downloading_code.is_some();
+    let scrim = ThemeTokens::tint(hsla_rgb([0, 0, 0]), if t.dark { 0.62 } else { 0.36 });
+
+    let mut list = div()
+        .id("lang-pack-scroll")
+        .w_full()
+        .max_h(px((vp_h - 265.0).clamp(180.0, 410.0)))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .gap_1p5();
+
+    for (idx, pack) in packs.into_iter().enumerate() {
+        let is_active = app.i18n.active_code == pack.code;
+        let is_downloading = app.i18n.downloading_code.as_deref() == Some(&pack.code);
+        let size_lbl = if pack.installed && pack.disk_bytes > 0 {
+            format_pack_size(pack.disk_bytes)
+        } else {
+            pack.approx_size.clone()
+        };
+        let (status_lbl, status_col) = if is_active {
+            (app.i18n.tr("lang.badge_active"), t.ok)
+        } else if pack.builtin {
+            (app.i18n.tr("lang.badge_builtin"), t.accent)
+        } else if pack.installed {
+            (app.i18n.tr("lang.badge_downloaded"), t.accent2)
+        } else {
+            (app.i18n.tr("lang.badge_not_downloaded"), t.muted)
+        };
+
+        let row_bg = if is_active {
+            ThemeTokens::tint(t.ok, if t.dark { 0.14 } else { 0.10 })
+        } else {
+            t.bg_card
+        };
+        let row_border = if is_active { t.ok } else { t.card_border };
+        let native_font = font_family_for_locale(&pack.code, &t.font_family);
+
+        let code_use = pack.code.clone();
+        let name_use = pack.native_name.clone();
+        let code_dl = pack.code.clone();
+        let code_del = pack.code.clone();
+        let del_armed = app.is_armed(&ArmedAction::DeleteLocalePack(pack.code.clone()));
+
+        let action_el = if is_active {
+            pill_icon_button(
+                SharedString::from(format!("lang-act-{idx}")),
+                t,
+                icons::CHECK,
+                app.i18n.tr("lang.btn_active"),
+                true,
+                t.ok,
+            )
+            .px_2p5()
+            .py_1()
+            .into_any_element()
+        } else if pack.installed {
+            let mut row_btns = div().flex().flex_row().items_center().gap_1().child(
+                pill_icon_button(
+                    SharedString::from(format!("lang-use-{idx}")),
+                    t,
+                    icons::CHECK_CIRCLE,
+                    app.i18n.tr("lang.btn_use"),
+                    true,
+                    t.accent,
+                )
+                .px_2p5()
+                .py_1()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    match this.i18n.activate(&code_use) {
+                        Ok(()) => {
+                            this.save_layout_if_enabled();
+                            let msg = this.i18n.tr_fmt(
+                                "lang.toast_activated",
+                                &[("name", &name_use), ("code", &code_use)],
+                            );
+                            this.status_toast = Some((true, msg));
+                        }
+                        Err(err) => {
+                            this.status_toast = Some((false, err.to_string()));
+                        }
+                    }
+                    cx.notify();
+                })),
+            );
+            if !pack.builtin {
+                let warn_msg = app
+                    .i18n
+                    .tr_fmt("lang.toast_delete_confirm", &[("code", &code_del)]);
+                row_btns = row_btns.child(
+                    with_tooltip(
+                        pill_icon_button(
+                            SharedString::from(format!("lang-del-{idx}")),
+                            t,
+                            icons::TRASH,
+                            if del_armed {
+                                app.i18n.tr("lang.btn_delete_confirm")
+                            } else {
+                                String::new()
+                            },
+                            del_armed,
+                            t.danger,
+                        )
+                        .px_1p5()
+                        .py_1(),
+                        app.i18n.tr("lang.btn_delete"),
+                        None,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.arm_or_confirm(
+                            ArmedAction::DeleteLocalePack(code_del.clone()),
+                            &warn_msg,
+                        ) {
+                            match this.i18n.delete_pack(&code_del) {
+                                Ok(_) => {
+                                    this.save_layout_if_enabled();
+                                    let msg = this.i18n.tr_fmt(
+                                        "lang.toast_deleted",
+                                        &[("code", &code_del)],
+                                    );
+                                    this.status_toast = Some((true, msg));
+                                }
+                                Err(err) => this.status_toast = Some((false, err.to_string())),
+                            }
+                        }
+                        cx.notify();
+                    })),
+                );
+            }
+            row_btns.into_any_element()
+        } else {
+            pill_icon_button(
+                SharedString::from(format!("lang-dl-{idx}")),
+                t,
+                icons::ARROW_SQUARE_OUT,
+                if is_downloading {
+                    app.i18n.tr("lang.btn_downloading")
+                } else {
+                    app.i18n.tr("lang.btn_download")
+                },
+                is_downloading,
+                t.accent2,
+            )
+            .px_2p5()
+            .py_1()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.i18n.downloading_code.is_none() {
+                    this.start_download_locale_pack(code_dl.clone(), cx);
+                }
+            }))
+            .into_any_element()
+        };
+
+        let is_busy_dim = downloading_any && !pack.installed && !is_downloading;
+        list = list.child(
+            div()
+                .id(SharedString::from(format!("lang-row-{idx}")))
+                .w_full()
+                .px_2p5()
+                .py_2()
+                .bg(row_bg)
+                .border(t.border_w)
+                .border_color(row_border)
+                .rounded(px(t.radius_btn))
+                .when(is_busy_dim, |el| el.opacity(0.65))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .bg(t.recessed_bg)
+                                        .border(px(1.0))
+                                        .border_color(t.card_border)
+                                        .rounded(px(t.radius_btn.min(5.0)))
+                                        .font_family(t.mono_family.clone())
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(10.0))
+                                        .text_color(t.accent)
+                                        .child(pack.code.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(native_font)
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(12.5))
+                                        .text_color(t.text)
+                                        .child(pack.native_name),
+                                )
+                                .child(badge_chip(t, status_lbl, status_col, is_active)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(t.muted)
+                                .truncate()
+                                .child(format!("{} • {} • {}", pack.name, pack.region, size_lbl)),
+                        ),
+                )
+                .child(action_el),
+        );
+    }
+
+    div()
+        .id("language-modal-scrim")
+        .absolute()
+        .inset_0()
+        .bg(scrim)
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.language_modal_open = false;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("language-modal-card")
+                .w(px((vp_w - 40.0).clamp(380.0, 620.0)))
+                .p_4()
+                .bg(t.bg_panel)
+                .border(t.border_w)
+                .border_color(t.border)
+                .rounded(px(t.radius_card))
+                .shadow(t.modal_shadow())
+                .flex()
+                .flex_col()
+                .gap_2p5()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(crate::icons::ph_icon(icons::GLOBE, 17.0, t.accent))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(14.0))
+                                        .text_color(t.text)
+                                        .child(app.i18n.tr("lang.modal_title")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(badge_chip(
+                                    t,
+                                    format!("{installed_count}/{total_count}"),
+                                    t.accent2,
+                                    false,
+                                ))
+                                .child(
+                                    pill_icon_button(
+                                        "lang-close-top",
+                                        t,
+                                        icons::X,
+                                        "",
+                                        false,
+                                        t.muted,
+                                    )
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.language_modal_open = false;
+                                        cx.notify();
+                                    })),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(t.muted)
+                        .child(app.i18n.tr("lang.modal_subtitle")),
+                )
+                .child(list)
+                .child(
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .bg(t.recessed_bg)
+                        .border(px(1.0))
+                        .border_color(t.card_border)
+                        .rounded(px(t.radius_btn))
+                        .text_size(px(10.5))
+                        .text_color(t.muted)
+                        .child(app.i18n.tr("lang.zero_bloat_note")),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            pill_icon_button(
+                                "lang-open-folder",
+                                t,
+                                icons::FOLDER_OPEN,
+                                app.i18n.tr("lang.btn_open_folder"),
+                                false,
+                                t.accent2,
+                            )
+                            .on_click(cx.listener(|this, _, _, _| {
+                                open_directory_in_os(this.i18n.root_dir());
+                            })),
+                        )
+                        .child(
+                            cta_button(
+                                "lang-close-btn",
+                                t,
+                                icons::CHECK,
+                                app.i18n.tr("lang.btn_close"),
+                                t.accent,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.language_modal_open = false;
+                                cx.notify();
+                            })),
                         ),
                 ),
         )
