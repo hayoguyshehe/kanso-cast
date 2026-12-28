@@ -82,7 +82,7 @@
   function updateModuleTally() {
     const all = document.querySelectorAll(".mod-key");
     const activeCount = document.querySelectorAll('.mod-key[aria-pressed="true"]').length;
-    const label = document.getElementById("module-tally");
+    const label = document.getElementById("module-tally-text") || document.getElementById("module-tally");
     if (!label) return;
     if (activeCount === 0) {
       label.textContent = isEn

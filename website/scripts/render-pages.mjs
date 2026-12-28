@@ -767,7 +767,7 @@ export function renderPage({ lang, plugins, templates, locales }) {
           <div class="module-bar-head">
             <span id="module-tally" class="module-status-pill">
               <span class="tally-led tally-led--green" aria-hidden="true"></span>
-              ${lang === "id" ? "0 / 18 aktif = 0 B beban di latar belakang" : "0 / 18 active = 0 B background footprint"}
+              <span id="module-tally-text">${lang === "id" ? "0 / 18 aktif = 0 B beban di latar belakang" : "0 / 18 active = 0 B background footprint"}</span>
             </span>
             <span class="mono" style="font-size:12px;color:var(--muted)">ModuleManager • %APPDATA%\\KansoCast\\modules</span>
           </div>

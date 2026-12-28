@@ -243,8 +243,14 @@ export default {
       headers.set("access-control-allow-origin", "*");
       headers.set("cache-control", "public, max-age=600");
     }
+    if (pathname.endsWith(".rhai") || pathname.endsWith(".wat")) {
+      headers.set("content-type", "text/plain; charset=utf-8");
+    }
     if (pathname.startsWith("/downloads/") && searchParams.get("download") === "1") {
-      const filename = pathname.split("/").pop() || "download";
+      let filename = pathname.split("/").pop() || "download";
+      if (pathname.startsWith("/downloads/overlays/") && !filename.endsWith(".html")) {
+        filename += ".html";
+      }
       headers.set("content-disposition", `attachment; filename="${filename}"`);
     }
     return new Response(assetRes.body, { status: assetRes.status, headers });
